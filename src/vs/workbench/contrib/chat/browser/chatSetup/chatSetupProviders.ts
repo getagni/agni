@@ -25,6 +25,8 @@ import { nullExtensionDescription } from '../../../../services/extensions/common
 import { CountTokensCallback, ILanguageModelToolsService, IPreparedToolInvocation, IToolData, IToolImpl, IToolInvocation, IToolResult, ToolDataSource, ToolProgress } from '../../common/tools/languageModelToolsService.js';
 import { IChatAgentImplementation, IChatAgentRequest, IChatAgentResult, IChatAgentService } from '../../common/participants/chatAgents.js';
 import { ChatEntitlementContext, chatRequiresSetup, IChatEntitlementService } from '../../../../services/chat/common/chatEntitlementService.js';
+import { isCoreAgentProductEnabled } from '../../../../services/chat/common/coreAgentMode.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ChatModel, ChatRequestModel, IChatRequestModel, IChatRequestVariableData } from '../../common/model/chatModel.js';
 import { ChatMode } from '../../common/chatModes.js';
 import { ChatRequestAgentPart, ChatRequestToolPart } from '../../common/requestParser/chatParserTypes.js';
@@ -256,6 +258,22 @@ export class SetupAgent extends Disposable implements IChatAgentImplementation {
 	}
 
 	private async doInvoke(request: IChatAgentRequest, progress: (part: IChatProgress) => void, chatService: IChatService, languageModelsService: ILanguageModelsService, chatWidgetService: IChatWidgetService, chatAgentService: IChatAgentService, languageModelToolsService: ILanguageModelToolsService, defaultAccountService: IDefaultAccountService): Promise<IChatAgentResult> {
+		// Custom LLM spike: extension sets github.copilot.customLlmMode; also accept live env.
+		const customLlmContext = this.contextKeyService.getContextKeyValue<boolean>('github.copilot.customLlmMode') === true;
+		let customLlmEnv = false;
+		try {
+			const live = (globalThis as { vscode?: { process?: { env?: NodeJS.ProcessEnv } } }).vscode?.process?.env;
+			customLlmEnv = !!(live?.['CUSTOM_LLM_URL']?.trim() && live?.['CUSTOM_LLM_TOKEN']?.trim());
+		} catch {
+			customLlmEnv = false;
+		}
+		if (customLlmContext || customLlmEnv) {
+			this.logService.info(`[chat setup] Custom LLM mode active (context=${customLlmContext}, env=${customLlmEnv}); skipping GitHub setup`);
+			const result = await this.doInvokeWithoutSetup(request, progress, chatService, languageModelsService, chatWidgetService, chatAgentService, languageModelToolsService);
+			this.logService.info(`[chat setup] Custom LLM forward finished`);
+			return result;
+		}
+
 		if (chatRequiresSetup({
 			completed: !!this.context.state.completed,
 			disabled: !!this.context.state.disabled,
@@ -263,6 +281,7 @@ export class SetupAgent extends Disposable implements IChatAgentImplementation {
 			entitlement: this.context.state.entitlement,
 			anonymous: this.chatEntitlementService.anonymous,
 			hasByokModels: this.chatEntitlementService.hasByokModels,
+			coreAgentModeEnabled: this.instantiationService.invokeFunction(accessor => isCoreAgentProductEnabled(accessor.get(IConfigurationService))),
 		})) {
 			return this.doInvokeWithSetup(request, progress, chatService, languageModelsService, chatWidgetService, chatAgentService, languageModelToolsService, defaultAccountService);
 		}

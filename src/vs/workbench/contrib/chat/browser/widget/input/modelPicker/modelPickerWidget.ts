@@ -30,6 +30,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../../../
 import { TelemetryTrustedValue } from '../../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { IModelControlEntry, ILanguageModelChatMetadataAndIdentifier, ILanguageModelsService } from '../../../../common/languageModels.js';
 import { ChatEntitlement, chatRequiresSetup, IChatEntitlementService } from '../../../../../../services/chat/common/chatEntitlementService.js';
+import { isCoreAgentProductEnabled } from '../../../../../../services/chat/common/coreAgentMode.js';
+import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { IModelPickerDelegate } from './modelPickerActionItem.js';
 import { CHAT_SETUP_ACTION_ID } from '../../../actions/chatActions.js';
 import { IUriIdentityService } from '../../../../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -139,10 +141,10 @@ export class ModelPickerWidget extends Disposable {
 		@IWorkspaceTrustManagementService private readonly _workspaceTrustManagementService: IWorkspaceTrustManagementService,
 		@IWorkspaceTrustRequestService private readonly _workspaceTrustRequestService: IWorkspaceTrustRequestService,
 		@IStorageService private readonly _storageService: IStorageService,
-		@IInstantiationService instantiationService: IInstantiationService,
+		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 	) {
 		super();
-		this._configuration = instantiationService.createInstance(ModelPickerConfiguration, {
+		this._configuration = this._instantiationService.createInstance(ModelPickerConfiguration, {
 			getSelectedModel: () => this._selectedModel,
 			getConfigurationAccess: () => this._delegate.modelConfiguration ?? this._languageModelsService,
 			isDisabled: () => !!this._domNode?.classList.contains('disabled'),
@@ -258,6 +260,7 @@ export class ModelPickerWidget extends Disposable {
 			entitlement: this._entitlementService.entitlement,
 			anonymous: this._entitlementService.anonymous,
 			hasByokModels: this._entitlementService.hasByokModels,
+			coreAgentModeEnabled: this._instantiationService.invokeFunction(accessor => isCoreAgentProductEnabled(accessor.get(IConfigurationService))),
 		});
 	}
 

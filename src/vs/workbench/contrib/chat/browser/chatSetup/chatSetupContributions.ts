@@ -38,6 +38,8 @@ import { ITelemetryService } from '../../../../../platform/telemetry/common/tele
 import { ToggleTitleBarConfigAction } from '../../../../browser/parts/titlebar/titlebarActions.js';
 import { IWorkbenchContribution } from '../../../../common/contributions.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
+import { shouldUseCoreAgentInsteadOfCopilotSetup } from '../../../coreAgent/common/coreAgentSetup.js';
+import { CORE_AGENT_CONFIG_KEY } from '../../../../services/chat/common/coreAgentMode.js';
 import { ChatEntitlement, ChatEntitlementContext, ChatEntitlementContextKeys, ChatEntitlementRequests, ChatEntitlementService, IChatEntitlementService, isProUser } from '../../../../services/chat/common/chatEntitlementService.js';
 import { EnablementState, IWorkbenchExtensionEnablementService } from '../../../../services/extensionManagement/common/extensionManagement.js';
 import { ExtensionUrlHandlerOverrideRegistry, IExtensionUrlHandlerOverride } from '../../../../services/extensions/browser/extensionUrlHandler.js';
@@ -49,6 +51,7 @@ import { InEditorZenModeContext } from '../../../../common/contextkeys.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { IPreferencesService } from '../../../../services/preferences/common/preferences.js';
 import { IExtension, IExtensionsWorkbenchService } from '../../../extensions/common/extensions.js';
+import { IChatAgentService } from '../../common/participants/chatAgents.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { IChatSessionsService } from '../../common/chatSessionsService.js';
 import { ChatAgentLocation, ChatConfiguration, ChatModeKind } from '../../common/constants.js';
@@ -84,6 +87,7 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
 		@IEnvironmentService private readonly environmentService: IEnvironmentService,
 		@IChatSessionsService private readonly chatSessionsService: IChatSessionsService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
+		@IChatAgentService private readonly chatAgentService: IChatAgentService,
 	) {
 		super();
 
@@ -116,8 +120,10 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
 			{
 				if (!context.state.hidden && !context.state.disabledInWorkspace) {
 
-					// Default Agents (always, even if installed to allow for speedy requests right on startup)
-					if (!defaultAgentDisposables.value) {
+					if (shouldUseCoreAgentInsteadOfCopilotSetup(this.configurationService, this.chatAgentService)) {
+						defaultAgentDisposables.clear();
+						vscodeAgentDisposables.clear();
+					} else if (!defaultAgentDisposables.value) {
 						const disposables = defaultAgentDisposables.value = new DisposableStore();
 
 						// Panel Agents
@@ -146,7 +152,8 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
 					}
 
 					// Built-In Agent + Tool (unless completed, signed-in and enabled)
-					if ((!context.state.completed || context.state.entitlement === ChatEntitlement.Unknown || context.state.entitlement === ChatEntitlement.Unresolved) && !vscodeAgentDisposables.value) {
+					if (!shouldUseCoreAgentInsteadOfCopilotSetup(this.configurationService, this.chatAgentService)
+						&& (!context.state.completed || context.state.entitlement === ChatEntitlement.Unknown || context.state.entitlement === ChatEntitlement.Unresolved) && !vscodeAgentDisposables.value) {
 						const disposables = vscodeAgentDisposables.value = new DisposableStore();
 						disposables.add(SetupAgent.registerBuiltInAgents(this.instantiationService, context, controller));
 					}
@@ -184,6 +191,12 @@ export class ChatSetupContribution extends Disposable implements IWorkbenchContr
 		};
 
 		this._register(Event.runAndSubscribe(context.onDidChange, () => updateRegistration()));
+		this._register(this.chatAgentService.onDidChangeAgents(() => updateRegistration()));
+		this._register(this.configurationService.onDidChangeConfiguration(e => {
+			if (e.affectsConfiguration(CORE_AGENT_CONFIG_KEY)) {
+				updateRegistration();
+			}
+		}));
 	}
 
 	private registerGrowthSession(chatEntitlementService: ChatEntitlementService): void {

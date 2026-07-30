@@ -9,6 +9,7 @@ import { CancellationToken, CancellationTokenSource } from '../../../../base/com
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { env } from '../../../../base/common/process.js';
 import { IRequestContext } from '../../../../base/parts/request/common/request.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -174,6 +175,8 @@ export interface IChatSetupRequirement {
 	readonly anonymous: boolean;
 	/** Whether BYOK models are available. */
 	readonly hasByokModels: boolean;
+	/** When true, core in-workbench agent mode is active (chat.coreAgent.enabled). */
+	readonly coreAgentModeEnabled?: boolean;
 }
 
 /**
@@ -184,6 +187,26 @@ export interface IChatSetupRequirement {
  * intentionally satisfy the entitlement-based checks so those flows keep working.
  */
 export function chatRequiresSetup(context: IChatSetupRequirement): boolean {
+	if (context.coreAgentModeEnabled) {
+		return !!(context.disabled || context.untrusted);
+	}
+
+	// Custom LLM spike: skip GitHub Copilot setup when env-configured endpoint is present.
+	// Prefer a live env read — module-level `env` can be a stale snapshot in the sandboxed renderer.
+	let customLlm = false;
+	try {
+		const live = (globalThis as { vscode?: { process?: { env?: NodeJS.ProcessEnv } } }).vscode?.process?.env;
+		customLlm = !!(live?.['CUSTOM_LLM_URL']?.trim() && live?.['CUSTOM_LLM_TOKEN']?.trim());
+	} catch {
+		customLlm = false;
+	}
+	if (!customLlm) {
+		customLlm = !!(env['CUSTOM_LLM_URL']?.trim() && env['CUSTOM_LLM_TOKEN']?.trim());
+	}
+	if (customLlm) {
+		return !!(context.disabled || context.untrusted);
+	}
+
 	return (
 		(!context.completed && !context.hasByokModels) ||			// Setup not completed (unless BYOK models are available)
 		context.disabled ||											// Extension disabled: run setup to enable

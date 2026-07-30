@@ -61,4 +61,10 @@ suite('chatRequiresSetup', () => {
 	test('signed out but BYOK models present does not require setup', () => {
 		assert.strictEqual(chatRequiresSetup(context({ completed: false, entitlement: ChatEntitlement.Unknown, hasByokModels: true })), false);
 	});
+
+	test('core agent mode skips setup except trust/disabled', () => {
+		assert.strictEqual(chatRequiresSetup(context({ coreAgentModeEnabled: true })), false);
+		assert.strictEqual(chatRequiresSetup(context({ coreAgentModeEnabled: true, untrusted: true })), true);
+		assert.strictEqual(chatRequiresSetup(context({ coreAgentModeEnabled: true, disabled: true })), true);
+	});
 });

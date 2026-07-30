@@ -446,13 +446,14 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 	}
 
 	getDefaultAgent(location: ChatAgentLocation, mode: ChatModeKind = ChatModeKind.Ask): IChatAgent | undefined {
-		return this._preferExtensionAgent(this.getActivatedAgents().filter(a => {
-			if (mode && !a.modes.includes(mode)) {
+		const pick = (modeFilter: ChatModeKind | undefined) => this._preferExtensionAgent(this.getActivatedAgents().filter(a => {
+			if (modeFilter && !a.modes.includes(modeFilter)) {
 				return false;
 			}
 
 			return !!a.isDefault && a.locations.includes(location);
 		}));
+		return pick(mode) ?? pick(undefined);
 	}
 
 	public get hasToolsAgent(): boolean {

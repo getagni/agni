@@ -3364,7 +3364,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 				for (const keybinding of this.keybindingService.lookupKeybindings(ChatSubmitAction.ID)) {
 					const chords = keybinding.getDispatchChords();
 					const isPlainEnter = chords.length === 1 && chords[0] === '[Enter]';
-					if (isPlainEnter) {
+					if (isPlainEnter && this.inputEditorHasSendableContent.get()) {
 						// Do NOT call stopPropagation() so the keybinding service can still process this event
 						e.preventDefault();
 						break;

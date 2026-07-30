@@ -5,16 +5,51 @@
 
 import { Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { env } from '../../../../base/common/process.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkbenchContribution } from '../../../common/contributions.js';
+import { isCoreAgentProductEnabled, CoreAgentContextKeys } from '../../../services/chat/common/coreAgentMode.js';
 import { ChatEntitlementContextKeys } from '../../../services/chat/common/chatEntitlementService.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { ChatContextKeys } from '../common/actions/chatContextKeys.js';
 import { ChatConfiguration } from '../common/constants.js';
 import { COPILOT_VENDOR_ID } from '../common/languageModels.js';
 import { ILanguageModelsConfigurationService } from '../common/languageModelsConfiguration.js';
+
+/** Custom LLM spike: env-gated OpenAI-compatible endpoint without GitHub auth. */
+export const CUSTOM_LLM_CONTEXT_KEY = 'github.copilot.customLlmMode';
+
+function isCustomLlmModeFromEnv(): boolean {
+	// Prefer a live env read — `vs/base/common/process.env` can be a stale snapshot
+	// taken before shell/user env is fully applied in the sandboxed renderer.
+	try {
+		const live = (globalThis as { vscode?: { process?: { env?: NodeJS.ProcessEnv } } }).vscode?.process?.env;
+		const liveUrl = live?.['CUSTOM_LLM_URL']?.trim();
+		const liveToken = live?.['CUSTOM_LLM_TOKEN']?.trim();
+		console.info(`[Custom LLM][workbench] live env: URL=${liveUrl ? liveUrl : '(unset)'} TOKEN=${liveToken ? `(set, len=${liveToken.length})` : '(unset)'}`);
+		if (liveUrl && liveToken) {
+			return true;
+		}
+	} catch (e) {
+		console.warn('[Custom LLM][workbench] live env read failed', e);
+	}
+	const snapUrl = env['CUSTOM_LLM_URL']?.trim();
+	const snapToken = env['CUSTOM_LLM_TOKEN']?.trim();
+	console.info(`[Custom LLM][workbench] snapshot env: URL=${snapUrl ? snapUrl : '(unset)'} TOKEN=${snapToken ? `(set, len=${snapToken.length})` : '(unset)'}`);
+	return !!(snapUrl && snapToken);
+}
+
+function isCustomLlmMode(contextKeyService?: IContextKeyService): boolean {
+	const fromEnv = isCustomLlmModeFromEnv();
+	const fromCtx = contextKeyService?.getContextKeyValue<boolean>(CUSTOM_LLM_CONTEXT_KEY) === true;
+	console.info(`[Custom LLM][workbench] isCustomLlmMode: fromEnv=${fromEnv} fromContext=${fromCtx}`);
+	if (fromEnv) {
+		return true;
+	}
+	return fromCtx;
+}
 
 /**
  * Owns the `github.copilot.hasByokModels` context key. The key is true iff:
@@ -42,6 +77,8 @@ export class HasByokModelsContribution extends Disposable implements IWorkbenchC
 	private static readonly TRACKED_KEYS = new Set([
 		ChatEntitlementContextKeys.clientByokEnabled.key,
 		ChatContextKeys.nonCopilotLanguageModelsAreUserSelectable.key,
+		CUSTOM_LLM_CONTEXT_KEY,
+		CoreAgentContextKeys.enabled.key,
 	]);
 
 	private readonly _hasByokModels: IContextKey<boolean>;
@@ -59,6 +96,7 @@ export class HasByokModelsContribution extends Disposable implements IWorkbenchC
 
 		this._hasByokModels = ChatEntitlementContextKeys.hasByokModels.bindTo(this._contextKeyService);
 
+		console.info('[Custom LLM][workbench] HasByokModelsContribution constructed — probing custom LLM env/context');
 		this._restore();
 		this._update();
 
@@ -102,6 +140,17 @@ export class HasByokModelsContribution extends Disposable implements IWorkbenchC
 	}
 
 	private _update(): void {
+		if (isCoreAgentProductEnabled(this._configurationService)) {
+			this._setResult(true);
+			return;
+		}
+
+		// Custom LLM spike: treat as BYOK so Chat setup does not demand GitHub sign-in.
+		if (isCustomLlmMode(this._contextKeyService)) {
+			this._setResult(true);
+			return;
+		}
+
 		if (!this._isFeatureEnabled()) {
 			this._setResult(false);
 			return;
