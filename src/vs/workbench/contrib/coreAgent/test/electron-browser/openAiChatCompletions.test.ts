@@ -9,10 +9,10 @@ import { VSBuffer, type VSBufferReadableStream } from '../../../../../base/commo
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import {
 	coalesceStreamingTextChunk,
-	createStreamingSseLanguageModelResponse,
 	foldStreamingTextChunks,
 	splitSseChunk,
-} from '../../electron-browser/openAiChatCompletions.js';
+} from '../../common/openAiChatCompletions.js';
+import { createStreamingSseLanguageModelResponse } from '../../electron-browser/openAiChatCompletions.js';
 
 function createReadableStream(chunks: string[]): VSBufferReadableStream {
 	const listeners: {

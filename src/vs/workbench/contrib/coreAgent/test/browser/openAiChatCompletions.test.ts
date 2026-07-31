@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { coalesceStreamingTextChunk, extractTextFromChatCompletionJson, extractTextFromSseDataLine, foldStreamingTextChunks } from '../../electron-browser/openAiChatCompletions.js';
+import { coalesceStreamingTextChunk, extractTextFromChatCompletionJson, extractTextFromSseDataLine, foldStreamingTextChunks } from '../../common/openAiChatCompletions.js';
 
 suite('CoreAgent openAiChatCompletions', () => {
 

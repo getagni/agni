@@ -14,7 +14,7 @@ import { IChatProgress } from '../../chat/common/chatService/chatService.js';
 import { ChatAgentLocation, ChatModeKind } from '../../chat/common/constants.js';
 import { IChatAgentImplementation, IChatAgentRequest, IChatAgentResult } from '../../chat/common/participants/chatAgents.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID } from '../../../services/chat/common/coreAgentMode.js';
-import { coalesceStreamingTextChunk } from '../electron-browser/openAiChatCompletions.js';
+import { coalesceStreamingTextChunk } from '../common/openAiChatCompletions.js';
 import { CORE_AGENT_HELLO_AGENT_ID, CORE_AGENT_VENDOR } from '../common/coreAgentConstants.js';
 
 export class CoreHelloAgent extends Disposable implements IChatAgentImplementation {
