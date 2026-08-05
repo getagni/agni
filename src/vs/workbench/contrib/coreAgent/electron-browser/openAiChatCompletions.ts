@@ -7,25 +7,37 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { streamToBuffer, VSBuffer, VSBufferReadableStream } from '../../../../base/common/buffer.js';
 import { listenStream } from '../../../../base/common/stream.js';
 import { IRequestContext } from '../../../../base/parts/request/common/request.js';
-import { IChatResponsePart, ILanguageModelChatResponse } from '../../chat/common/languageModels.js';
+import { IChatResponsePart, ILanguageModelChatRequestOptions, ILanguageModelChatResponse } from '../../chat/common/languageModels.js';
 import {
 	coalesceStreamingTextChunk,
-	extractTextFromSseDataLine,
+	applySseToolCallsFromDataLine,
+	extractPartsFromChatCompletionJson,
+	extractPartsFromSseDataLine,
+	ICoreAgentLanguageModelRequestOptions,
+	openAiToolCallsToChatParts,
+	OpenAiStreamingToolCallAccumulator,
 	splitSseChunk,
 } from '../common/openAiChatCompletions.js';
 
 export {
+	applySseToolCallsFromDataLine,
 	authorizationHeader,
 	buildChatCompletionsRequestBody,
 	coalesceStreamingTextChunk,
+	extractPartsFromChatCompletionJson,
+	extractPartsFromSseDataLine,
 	extractTextFromChatCompletionJson,
 	extractTextFromSseDataLine,
 	foldStreamingTextChunks,
+	openAiToolCallsToChatParts,
+	replaySseToolCalls,
+	resolveToolIdFromOpenAiName,
 	splitSseChunk,
 	toOpenAiMessages,
+	toOpenAiToolDefinitions,
 } from '../common/openAiChatCompletions.js';
 
-export type { OpenAiChatMessage } from '../common/openAiChatCompletions.js';
+export type { ICoreAgentLanguageModelRequestOptions, OpenAiChatMessage, OpenAiToolCall, OpenAiToolDefinition } from '../common/openAiChatCompletions.js';
 
 export type CoreAgentStreamDebugLog = (message: string) => void;
 
@@ -38,6 +50,28 @@ function truncateForLog(text: string, max = 160): string {
 
 function previewText(text: string, max = 80): string {
 	return truncateForLog(text.replace(/\s+/g, ' ').trim(), max);
+}
+
+function processSseDataLine(
+	data: string,
+	toolCallAccumulator: OpenAiStreamingToolCallAccumulator,
+	debugLog?: CoreAgentStreamDebugLog,
+): void {
+	if (data.includes('tool_calls')) {
+		debugLog?.(`[CoreAgent][stream][raw] ${data}`);
+	}
+	applySseToolCallsFromDataLine(data, toolCallAccumulator);
+}
+
+function getCoreAgentRequestOptions(options: ILanguageModelChatRequestOptions): ICoreAgentLanguageModelRequestOptions | undefined {
+	const tools = (options as ICoreAgentLanguageModelRequestOptions).tools;
+	if (!tools?.length) {
+		return undefined;
+	}
+	return {
+		tools,
+		toolChoice: (options as ICoreAgentLanguageModelRequestOptions).toolChoice,
+	};
 }
 
 async function* iterateVsBufferStream(stream: VSBufferReadableStream, token: CancellationToken): AsyncGenerator<VSBuffer> {
@@ -81,7 +115,7 @@ async function* iterateVsBufferStream(stream: VSBufferReadableStream, token: Can
 	}
 }
 
-/** Incrementally parse an SSE response body and yield text deltas as they arrive. */
+/** Incrementally parse an SSE response body and yield text deltas and tool calls as they arrive. */
 export function createStreamingSseLanguageModelResponse(
 	readable: VSBufferReadableStream,
 	token: CancellationToken,
@@ -102,6 +136,9 @@ export function createStreamingSseLanguageModelResponse(
 		let yieldIndex = 0;
 		const startedAt = Date.now();
 		let lastChunkAt = startedAt;
+		const toolCallAccumulator = new OpenAiStreamingToolCallAccumulator();
+		let emittedToolCallCount = 0;
+
 		try {
 			debugLog?.('[CoreAgent][stream] parsing SSE body incrementally');
 			for await (const buffer of iterateVsBufferStream(readable, token)) {
@@ -121,69 +158,60 @@ export function createStreamingSseLanguageModelResponse(
 				lineRemainder = remainder;
 				for (const line of lines) {
 					if (line.startsWith(':')) {
-						debugLog?.(`[CoreAgent][stream] sse comment: ${JSON.stringify(previewText(line))}`);
 						continue;
 					}
 					const trimmed = line.trim();
 					if (!trimmed.startsWith('data:')) {
-						if (trimmed) {
-							debugLog?.(`[CoreAgent][stream] sse non-data line: ${JSON.stringify(previewText(trimmed))}`);
-						}
 						continue;
 					}
 					const data = trimmed.slice('data:'.length).trim();
 					sseEventIndex++;
 					if (data === '[DONE]') {
-						debugLog?.(`[CoreAgent][stream] sse event #${sseEventIndex}: [DONE]`);
 						continue;
 					}
-					const piece = extractTextFromSseDataLine(data);
-					debugLog?.(
-						`[CoreAgent][stream] sse event #${sseEventIndex} dataPreview=${JSON.stringify(previewText(data))} `
-						+ `pieceLen=${piece.length} piecePreview=${JSON.stringify(previewText(piece))}`,
-					);
-					if (!piece) {
-						continue;
+
+					const parts = extractPartsFromSseDataLine(data);
+					if (parts.text) {
+						const coalesced = coalesceStreamingTextChunk(accumulated, parts.text);
+						accumulated = coalesced.accumulated;
+						if (coalesced.delta) {
+							yieldIndex++;
+							yield { type: 'text', value: coalesced.delta };
+						}
 					}
-					const coalesced = coalesceStreamingTextChunk(accumulated, piece);
-					accumulated = coalesced.accumulated;
-					if (coalesced.delta) {
-						yieldIndex++;
-						debugLog?.(
-							`[CoreAgent][stream] yield #${yieldIndex} deltaLen=${coalesced.delta.length} `
-							+ `deltaPreview=${JSON.stringify(previewText(coalesced.delta))} accumulatedLen=${accumulated.length}`,
-						);
-						yield { type: 'text', value: coalesced.delta };
-					} else {
-						debugLog?.('[CoreAgent][stream] sse event produced no new delta (duplicate/cumulative chunk)');
-					}
+
+					processSseDataLine(data, toolCallAccumulator, debugLog);
 				}
 			}
+
 			if (lineRemainder.trim()) {
 				const trimmed = lineRemainder.trim();
 				if (trimmed.startsWith('data:')) {
 					const data = trimmed.slice('data:'.length).trim();
-					sseEventIndex++;
-					debugLog?.(
-						`[CoreAgent][stream] sse trailing event #${sseEventIndex} dataPreview=${JSON.stringify(previewText(data))}`,
-					);
-					const piece = extractTextFromSseDataLine(data);
-					if (piece) {
-						const coalesced = coalesceStreamingTextChunk(accumulated, piece);
-						if (coalesced.delta) {
-							yieldIndex++;
-							debugLog?.(
-								`[CoreAgent][stream] yield #${yieldIndex} (trailing) deltaLen=${coalesced.delta.length} `
-								+ `deltaPreview=${JSON.stringify(previewText(coalesced.delta))}`,
-							);
-							yield { type: 'text', value: coalesced.delta };
+					if (data !== '[DONE]') {
+						const parts = extractPartsFromSseDataLine(data);
+						if (parts.text) {
+							const coalesced = coalesceStreamingTextChunk(accumulated, parts.text);
+							if (coalesced.delta) {
+								yield { type: 'text', value: coalesced.delta };
+							}
 						}
+						processSseDataLine(data, toolCallAccumulator, debugLog);
 					}
 				}
 			}
+
+			const completedToolCalls = toolCallAccumulator.getCompletedToolCalls();
+			for (let i = emittedToolCallCount; i < completedToolCalls.length; i++) {
+				for (const part of openAiToolCallsToChatParts([completedToolCalls[i]!])) {
+					yield part;
+				}
+			}
+			emittedToolCallCount = completedToolCalls.length;
+
 			debugLog?.(
 				`[CoreAgent][stream] complete totalMs=${Date.now() - startedAt} networkChunks=${networkChunkIndex} `
-				+ `sseEvents=${sseEventIndex} yields=${yieldIndex} accumulatedLen=${accumulated.length}`,
+				+ `sseEvents=${sseEventIndex} yields=${yieldIndex} toolCalls=${completedToolCalls.length}`,
 			);
 			resultResolve();
 		} catch (err) {
@@ -207,16 +235,26 @@ export async function readRequestBodyAsText(context: IRequestContext, token: Can
 	return buffer.toString();
 }
 
-export function createLanguageModelResponseFromText(text: string): ILanguageModelChatResponse {
+export function createLanguageModelResponseFromCompletion(body: string): ILanguageModelChatResponse {
+	const parts = extractPartsFromChatCompletionJson(body);
 	async function* stream(): AsyncGenerator<IChatResponsePart> {
-		if (text) {
-			yield { type: 'text', value: text };
+		if (parts.text) {
+			yield { type: 'text', value: parts.text };
+		}
+		for (const toolPart of openAiToolCallsToChatParts(parts.toolCalls)) {
+			yield toolPart;
 		}
 	}
 	return {
 		stream: stream(),
 		result: Promise.resolve(undefined),
 	};
+}
+
+export function createLanguageModelResponseFromText(text: string): ILanguageModelChatResponse {
+	return createLanguageModelResponseFromCompletion(JSON.stringify({
+		choices: [{ message: { content: text } }],
+	}));
 }
 
 export function isStreamingResponse(context: IRequestContext): boolean {
@@ -226,3 +264,5 @@ export function isStreamingResponse(context: IRequestContext): boolean {
 	}
 	return false;
 }
+
+export { getCoreAgentRequestOptions };

@@ -20,16 +20,21 @@ import {
 import { ChatAgentLocation } from '../../chat/common/constants.js';
 import { CORE_AGENT_VENDOR } from '../common/coreAgentConstants.js';
 import {
+	applySseToolCallsFromDataLine,
 	authorizationHeader,
 	buildChatCompletionsRequestBody,
+	createLanguageModelResponseFromCompletion,
 	createLanguageModelResponseFromText,
 	createStreamingSseLanguageModelResponse,
-	extractTextFromChatCompletionJson,
 	extractTextFromSseDataLine,
 	foldStreamingTextChunks,
+	getCoreAgentRequestOptions,
+	openAiToolCallsToChatParts,
 	readRequestBodyAsText,
 	toOpenAiMessages,
 } from './openAiChatCompletions.js';
+import { OpenAiStreamingToolCallAccumulator } from '../common/openAiChatCompletions.js';
+import { summarizeOpenAiMessagesForLog } from '../common/harness/coreAgentHarnessDebug.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, readCustomLlmEnv } from '../../../services/chat/common/coreAgentMode.js';
 
 export class CoreAgentLmProvider extends Disposable implements ILanguageModelChatProvider {
@@ -82,14 +87,14 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 				isUserSelectable: true,
 				capabilities: {
 					vision: false,
-					toolCalling: false,
-					agentMode: false,
+					toolCalling: true,
+					agentMode: true,
 				},
 			},
 		}];
 	}
 
-	async sendChatRequest(modelId: string, messages: IChatMessage[], _from: unknown, _options: ILanguageModelChatRequestOptions, token: CancellationToken): Promise<ILanguageModelChatResponse> {
+	async sendChatRequest(modelId: string, messages: IChatMessage[], _from: unknown, options: ILanguageModelChatRequestOptions, token: CancellationToken): Promise<ILanguageModelChatResponse> {
 		const { url, token: apiToken } = readCustomLlmEnv();
 		if (!url || !apiToken) {
 			throw new Error(localize('coreAgent.missingCredentials', 'Core Agent requires CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN.'));
@@ -102,8 +107,14 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 
 		const apiModelId = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : (modelId || CORE_AGENT_DEFAULT_MODEL_ID);
 
+		const requestOptions = getCoreAgentRequestOptions(options);
+
 		const tryStream = async (stream: boolean): Promise<ILanguageModelChatResponse> => {
-			const body = buildChatCompletionsRequestBody(apiModelId, openAiMessages, stream);
+			const body = buildChatCompletionsRequestBody(apiModelId, openAiMessages, stream, requestOptions);
+			if (isCustomLlmDebugEnabled()) {
+				this._debugLog(`[CoreAgent][request] tools=${requestOptions?.tools?.length ?? 0} messages=${openAiMessages.length}`);
+				this._debugLog(`[CoreAgent][request] message tail:\n${summarizeOpenAiMessagesForLog(openAiMessages)}`);
+			}
 			this._debugLog(`[CoreAgent][stream] POST ${url} stream=${stream} model=${apiModelId}`);
 			const context = await this._requestService.request({
 				type: 'POST',
@@ -143,8 +154,7 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 			if (textBody.includes('data:')) {
 				return this._responseFromSseBody(textBody);
 			}
-			const text = extractTextFromChatCompletionJson(textBody);
-			return createLanguageModelResponseFromText(text);
+			return createLanguageModelResponseFromCompletion(textBody);
 		};
 
 		try {
@@ -158,18 +168,39 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 
 	private _responseFromSseBody(body: string): ILanguageModelChatResponse {
 		const pieces: string[] = [];
+		const toolCallAccumulator = new OpenAiStreamingToolCallAccumulator();
 		for (const line of body.split('\n')) {
 			const trimmed = line.trim();
 			if (!trimmed.startsWith('data:')) {
 				continue;
 			}
 			const data = trimmed.slice('data:'.length).trim();
+			if (data === '[DONE]') {
+				continue;
+			}
 			const piece = extractTextFromSseDataLine(data);
 			if (piece) {
 				pieces.push(piece);
 			}
+			applySseToolCallsFromDataLine(data, toolCallAccumulator);
 		}
-		return createLanguageModelResponseFromText(foldStreamingTextChunks(pieces));
+		const text = foldStreamingTextChunks(pieces);
+		const toolCalls = toolCallAccumulator.getCompletedToolCalls();
+		if (toolCalls.length === 0) {
+			return createLanguageModelResponseFromText(text);
+		}
+		async function* stream(): AsyncGenerator<import('../../chat/common/languageModels.js').IChatResponsePart> {
+			if (text) {
+				yield { type: 'text', value: text };
+			}
+			for (const part of openAiToolCallsToChatParts(toolCalls)) {
+				yield part;
+			}
+		}
+		return {
+			stream: stream(),
+			result: Promise.resolve(undefined),
+		};
 	}
 
 	async provideTokenCount(_modelId: string, message: string | IChatMessage, _token: CancellationToken): Promise<number> {

@@ -1,0 +1,117 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { basename } from '../../../../../base/common/path.js';
+import { localize } from '../../../../../nls.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
+import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import {
+	CountTokensCallback,
+	IPreparedToolInvocation,
+	IToolData,
+	IToolImpl,
+	IToolInvocation,
+	IToolInvocationPreparationContext,
+	IToolResult,
+	ToolDataSource,
+	ToolInvocationPresentation,
+	ToolProgress,
+} from '../../../chat/common/tools/languageModelToolsService.js';
+import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
+import { CORE_AGENT_REPLACE_STRING_TOOL_ID } from '../coreAgentConstants.js';
+import { createCoreAgentToolErrorResult, getRawStringParam, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
+
+export interface ICoreAgentReplaceStringParams {
+	filePath: string;
+	oldString: string;
+	newString: string;
+}
+
+export const CoreAgentReplaceStringToolData: IToolData = {
+	id: CORE_AGENT_REPLACE_STRING_TOOL_ID,
+	toolReferenceName: 'replace_string_in_file',
+	displayName: localize('coreAgent.replaceString.displayName', 'Replace String'),
+	modelDescription: 'Replace a unique string in a file with a new value.',
+	source: ToolDataSource.Internal,
+	inputSchema: {
+		type: 'object',
+		required: ['filePath', 'oldString', 'newString'],
+		properties: {
+			filePath: { type: 'string', description: 'Absolute or workspace-relative path to the file.' },
+			oldString: { type: 'string', description: 'Exact text to replace.' },
+			newString: { type: 'string', description: 'Replacement text.' },
+		},
+	},
+};
+
+export class CoreAgentReplaceStringTool implements IToolImpl {
+
+	constructor(
+		@IFileService private readonly _fileService: IFileService,
+		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
+	) { }
+
+	async prepareToolInvocation(context: IToolInvocationPreparationContext, _token: CancellationToken): Promise<IPreparedToolInvocation | undefined> {
+		const params = context.parameters as ICoreAgentReplaceStringParams;
+		const uri = resolveCoreAgentToolPath(params.filePath, context.workingDirectory, this._workspaceContextService);
+		return {
+			invocationMessage: localize('coreAgent.replaceString.invocation', 'Editing {0}', basename(uri.fsPath)),
+			pastTenseMessage: localize('coreAgent.replaceString.pastTense', 'Edited {0}', basename(uri.fsPath)),
+			presentation: ToolInvocationPresentation.Hidden,
+		};
+	}
+
+	async invoke(invocation: IToolInvocation, _countTokens: CountTokensCallback, _progress: ToolProgress, token: CancellationToken): Promise<IToolResult> {
+		const params = normalizeToolParameters(invocation.parameters);
+		const filePath = getStringParam(params, ['filePath', 'path', 'target_file']);
+		const oldString = getStringParam(params, ['oldString', 'old_string', 'search', 'find']);
+		const newString = getRawStringParam(params, ['newString', 'new_string', 'replace', 'replacement']);
+
+		if (!filePath) {
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingPath', 'Missing required parameter "filePath".'));
+		}
+		if (oldString === undefined) {
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingOldString', 'Missing required parameter "oldString".'));
+		}
+		if (newString === undefined) {
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingNewString', 'Missing required parameter "newString".'));
+		}
+
+		let uri;
+		try {
+			uri = resolveCoreAgentToolPath(filePath, invocation.context?.workingDirectory, this._workspaceContextService);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			return createCoreAgentToolErrorResult(message);
+		}
+
+		let content;
+		try {
+			content = await this._fileService.readFile(uri, undefined, token);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.readFailed', 'Could not read file: {0}', message));
+		}
+
+		const original = content.value.toString();
+		const occurrences = original.split(oldString).length - 1;
+		if (occurrences === 0) {
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.notFound', 'Could not find the specified text in {0}.', uri.fsPath));
+		}
+		if (occurrences > 1) {
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.multipleMatches', 'Found {0} matches in {1}. Provide more context to make the match unique.', occurrences, uri.fsPath));
+		}
+		const updated = original.replace(oldString, newString);
+		try {
+			await this._fileService.writeFile(uri, VSBuffer.fromString(updated));
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.writeFailed', 'Could not write file: {0}', message));
+		}
+		return createToolSimpleTextResult(localize('coreAgent.replaceString.success', 'Updated {0}.', uri.fsPath));
+	}
+}
