@@ -5,3 +5,22 @@
 
 export const CORE_AGENT_VENDOR = 'core-agent';
 export const CORE_AGENT_HELLO_AGENT_ID = 'core-agent.hello';
+
+export const CORE_AGENT_READ_FILE_TOOL_ID = 'coreAgent_readFile';
+export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
+export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
+export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
+
+export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 25;
+
+/** Maximum grep match lines returned to the model in one tool call. */
+export const CORE_AGENT_GREP_MAX_MATCH_LINES = 100;
+/** Maximum characters of grep output returned to the model. */
+export const CORE_AGENT_GREP_MAX_OUTPUT_CHARS = 24_000;
+/** Maximum preview text length per grep match line. */
+export const CORE_AGENT_GREP_MAX_PREVIEW_CHARS = 500;
+
+/** Maximum directory entries returned by list_dir. */
+export const CORE_AGENT_LIST_DIR_MAX_ENTRIES = 500;
+/** Maximum characters of list_dir output returned to the model. */
+export const CORE_AGENT_LIST_DIR_MAX_OUTPUT_CHARS = 24_000;

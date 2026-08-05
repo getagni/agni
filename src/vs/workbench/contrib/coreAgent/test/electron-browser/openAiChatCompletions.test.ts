@@ -10,6 +10,8 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import {
 	coalesceStreamingTextChunk,
 	foldStreamingTextChunks,
+	OpenAiStreamingToolCallAccumulator,
+	replaySseToolCalls,
 	splitSseChunk,
 } from '../../common/openAiChatCompletions.js';
 import { createStreamingSseLanguageModelResponse } from '../../electron-browser/openAiChatCompletions.js';
@@ -94,5 +96,79 @@ suite('openAiChatCompletions', () => {
 		await response.result;
 
 		assert.deepStrictEqual(deltas, ['Hel', 'lo', '!']);
+	});
+
+	test('replaySseToolCalls merges args-only delta after name chunk', () => {
+		const events = [
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}',
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"query\\":\\"hiking\\"}"}}]}}]}',
+		];
+		const calls = replaySseToolCalls(events);
+		assert.strictEqual(calls.length, 1);
+		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
+	});
+
+	test('replaySseToolCalls handles incremental JSON string fragments', () => {
+		const events = [
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}',
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"query\\":"}}]}}]}',
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"hiking\\"}"}}]}}]}',
+		];
+		const calls = replaySseToolCalls(events);
+		assert.strictEqual(calls.length, 1);
+		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
+	});
+
+	test('replaySseToolCalls handles object-style arguments in delta', () => {
+		const events = [
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":{"query":"hiking"}}}]}}]}',
+		];
+		const calls = replaySseToolCalls(events);
+		assert.strictEqual(calls.length, 1);
+		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
+	});
+
+	test('replaySseToolCalls handles final message.tool_calls chunk', () => {
+		const events = [
+			'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}',
+			'{"choices":[{"message":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"grep_search","arguments":"{\\"query\\":\\"hiking\\"}"}}]}}]}',
+		];
+		const calls = replaySseToolCalls(events);
+		assert.strictEqual(calls.length, 1);
+		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
+	});
+
+	test('OpenAiStreamingToolCallAccumulator replaces cumulative object args', () => {
+		const accumulator = new OpenAiStreamingToolCallAccumulator();
+		accumulator.applyDeltas([{ index: 0, id: 'call_1', function: { name: 'grep_search', arguments: '{"query":"hiking"}' } }]);
+		accumulator.applyDeltas([{ index: 0, function: { arguments: '{"query":"hiking"}' } }]);
+		const calls = accumulator.getCompletedToolCalls();
+		assert.strictEqual(calls.length, 1);
+		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
+	});
+
+	test('createStreamingSseLanguageModelResponse yields tool_use with streamed args', async () => {
+		const sse = [
+			'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}\n\n',
+			'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"query\\":\\"hiking\\"}"}}]}}]}\n\n',
+			'data: [DONE]\n',
+		];
+		const token = new CancellationTokenSource().token;
+		const response = createStreamingSseLanguageModelResponse(createReadableStream(sse), token);
+
+		const toolUses: { name: string; parameters: unknown }[] = [];
+		for await (const part of response.stream) {
+			const chunks = Array.isArray(part) ? part : [part];
+			for (const chunk of chunks) {
+				if (chunk.type === 'tool_use') {
+					toolUses.push({ name: chunk.name, parameters: chunk.parameters });
+				}
+			}
+		}
+		await response.result;
+
+		assert.strictEqual(toolUses.length, 1);
+		assert.strictEqual(toolUses[0]?.name, 'grep_search');
+		assert.deepStrictEqual(toolUses[0]?.parameters, { query: 'hiking' });
 	});
 });

@@ -16,7 +16,8 @@ import {
 } from '../../../services/chat/common/coreAgentMode.js';
 import { IChatAgentService } from '../../chat/common/participants/chatAgents.js';
 import { CORE_AGENT_HELLO_AGENT_ID } from '../common/coreAgentConstants.js';
-import { CoreHelloAgent, createCoreHelloAgentData } from './coreHelloAgent.js';
+import { CoreAgent, createCoreHelloAgentData } from './coreAgent.js';
+import { registerCoreAgentToolsContribution } from './coreAgentTools.contribution.js';
 
 /**
  * Registers the in-workbench default chat agent (data + implementation).
@@ -60,7 +61,7 @@ export class CoreAgentAgentsContribution extends Disposable implements IWorkbenc
 
 		const agentData = createCoreHelloAgentData();
 		this._registrations.add(this._chatAgentService.registerAgent(agentData.id, agentData));
-		const agentImpl = this._registrations.add(this._instantiationService.createInstance(CoreHelloAgent));
+		const agentImpl = this._registrations.add(this._instantiationService.createInstance(CoreAgent));
 		this._registrations.add(this._chatAgentService.registerAgentImplementation(agentData.id, agentImpl));
 
 		this._logService.info(`[CoreAgent] Default chat agent registered (${CORE_AGENT_HELLO_AGENT_ID}).`);
@@ -69,4 +70,5 @@ export class CoreAgentAgentsContribution extends Disposable implements IWorkbenc
 
 export function registerCoreAgentAgentsContribution(): void {
 	registerWorkbenchContribution2(CoreAgentAgentsContribution.ID, CoreAgentAgentsContribution, WorkbenchPhase.BlockStartup);
+	registerCoreAgentToolsContribution();
 }
