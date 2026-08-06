@@ -16,7 +16,6 @@ import {
 	IToolInvocationPreparationContext,
 	IToolResult,
 	ToolDataSource,
-	ToolInvocationPresentation,
 	ToolProgress,
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
@@ -33,6 +32,7 @@ export const CoreAgentListDirToolData: IToolData = {
 	displayName: localize('coreAgent.listDir.displayName', 'List Directory'),
 	modelDescription: 'List directory contents. REQUIRED: "path". Example: list_dir({"path":"."})',
 	source: ToolDataSource.Internal,
+	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['path'],
@@ -61,7 +61,6 @@ export class CoreAgentListDirTool implements IToolImpl {
 		return {
 			invocationMessage: localize('coreAgent.listDir.invocation', 'Listing {0}', uriLabel),
 			pastTenseMessage: localize('coreAgent.listDir.pastTense', 'Listed {0}', uriLabel),
-			presentation: ToolInvocationPresentation.Hidden,
 		};
 	}
 

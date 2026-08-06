@@ -18,7 +18,6 @@ import {
 	IToolInvocationPreparationContext,
 	IToolResult,
 	ToolDataSource,
-	ToolInvocationPresentation,
 	ToolProgress,
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
@@ -37,6 +36,7 @@ export const CoreAgentReplaceStringToolData: IToolData = {
 	displayName: localize('coreAgent.replaceString.displayName', 'Replace String'),
 	modelDescription: 'Replace unique text in a file. REQUIRED: filePath, oldString, newString. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
 	source: ToolDataSource.Internal,
+	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['filePath', 'oldString', 'newString'],
@@ -61,7 +61,6 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 		return {
 			invocationMessage: localize('coreAgent.replaceString.invocation', 'Editing {0}', basename(uri.fsPath)),
 			pastTenseMessage: localize('coreAgent.replaceString.pastTense', 'Edited {0}', basename(uri.fsPath)),
-			presentation: ToolInvocationPresentation.Hidden,
 		};
 	}
 

@@ -10,7 +10,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/
 import { FileMatch, ISearchComplete, ISearchService, ITextQuery, OneLineRange, TextSearchMatch } from '../../../../../services/search/common/search.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../../platform/workspace/common/workspace.js';
 import { IToolInvocation, IToolResultTextPart } from '../../../../chat/common/tools/languageModelToolsService.js';
-import { CoreAgentGrepSearchTool, formatGrepSearchResults, parseGrepSearchParams } from '../../../common/tools/grepSearchTool.js';
+import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData, formatGrepSearchResults, parseGrepSearchParams } from '../../../common/tools/grepSearchTool.js';
 
 function getTextContent(result: { content: readonly { kind: string; value?: unknown }[] }): string {
 	const part = result.content.find((p): p is IToolResultTextPart => p.kind === 'text');
@@ -28,6 +28,10 @@ function createSearchComplete(lines: string[], limitHit = false): ISearchComplet
 
 suite('CoreAgent grepSearchTool', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('tool data is visible in chat with collapsible input/output', () => {
+		assert.strictEqual(CoreAgentGrepSearchToolData.alwaysDisplayInputOutput, true);
+	});
 
 	suite('parseGrepSearchParams', () => {
 		test('accepts query', () => {
