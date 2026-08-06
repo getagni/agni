@@ -173,7 +173,7 @@ git commit -m "fix(coreAgent): process tool call deltas on every SSE chunk"
 - Modify: `src/vs/workbench/contrib/coreAgent/common/openAiChatCompletions.ts` (delegate to parser)
 - Test: `src/vs/workbench/contrib/coreAgent/test/common/coreAgentToolCallParser.test.ts`
 
-- [ ] **Step 1: Write tests for all known provider shapes**
+- [ ] **Step 1: Write tests for all known provider shapes** ✅ (see `coreAgentToolCallParser.test.ts`)
 
 Test cases (each → `{ name, id, arguments: string }`):
 
@@ -187,7 +187,7 @@ Test cases (each → `{ name, id, arguments: string }`):
 | Missing id (generate stable) | `{ index: 0, function: { name: "grep_search", arguments: "{}" } }` |
 | Cumulative object re-send | two deltas both `{ arguments: { query: "x" } }` → same result, not concatenated garbage |
 
-- [ ] **Step 2: Implement `normalizeToolCallItem(item: unknown): OpenAiToolCallDelta | undefined`**
+- [ ] **Step 2: Implement `normalizeToolCallItem()`** ✅ (`coreAgentToolCallParser.ts`)
 
 Logic:
 1. Resolve `index` (explicit or array position).
@@ -196,13 +196,13 @@ Logic:
 4. Resolve args via existing `extractToolCallArgumentsFromFunction` **plus** top-level `arguments`/`input`/`parameters`.
 5. Export `parseToolCallDeltas` and `parseToolCalls` as thin wrappers.
 
-- [ ] **Step 3: Relax `parseToolCalls` id requirement for non-streaming**
+- [ ] **Step 3: Relax `parseToolCalls` id requirement** ✅ (synthesizes `coreagent_call_${index}`)
 
-For complete `message.tool_calls`, if `id` missing, synthesize `coreagent_call_${index}` (same as harness).
+- [ ] **Step 4: Delegate `openAiChatCompletions.ts` to parser** ✅
 
-- [ ] **Step 4: Run all parser tests — expect PASS**
+- [ ] **Step 5: Run all parser tests — expect PASS**
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ---
 
@@ -382,6 +382,65 @@ npm run compile-client
 
 ---
 
+## Phase 9 — Display tool calls in chat UI
+
+Core Agent tools run successfully today but are **invisible** in the chat window. Investigation shows:
+
+1. **`invokeTool` already appends `ChatToolInvocation` to the session** when `IToolInvocation.context.sessionResource` is set (harness passes this today).
+2. **All core tools set `presentation: ToolInvocationPresentation.Hidden`** in `prepareToolInvocation`, which tells `chatListRenderer` to suppress the tool part via `IChatToolInvocation.isEffectivelyHidden()`.
+
+So the plumbing exists — we are explicitly hiding the UI.
+
+### Task 9: Make core tool invocations visible
+
+**Files:**
+- Modify: `src/vs/workbench/contrib/coreAgent/common/tools/grepSearchTool.ts`
+- Modify: `src/vs/workbench/contrib/coreAgent/common/tools/readFileTool.ts`
+- Modify: `src/vs/workbench/contrib/coreAgent/common/tools/listDirTool.ts`
+- Modify: `src/vs/workbench/contrib/coreAgent/common/tools/replaceStringTool.ts`
+- Test: manual — run Agent mode query that triggers grep/read
+
+- [ ] **Step 1: Remove `ToolInvocationPresentation.Hidden` from core tools**
+
+Either omit `presentation` (default visible) or use `HiddenAfterComplete` if we only want a collapsed “done” state:
+
+```typescript
+return {
+  invocationMessage: localize('coreAgent.grepSearch.invocation', 'Searching for "{0}"', label),
+  pastTenseMessage: localize('coreAgent.grepSearch.pastTense', 'Searched for "{0}"', label),
+  // presentation omitted → visible in chat
+};
+```
+
+- [ ] **Step 2: Verify `invokeTool` targets the correct chat request**
+
+`LanguageModelToolsService.invokeTool` currently resolves `request = model?.getRequests().at(-1)`. Confirm this matches the in-flight Core Agent request (harness passes `chatRequestId`). If not, fix lookup to prefer `dto.chatRequestId` — otherwise tool parts may attach to the wrong request or be dropped.
+
+- [ ] **Step 3: Manual test checklist**
+
+Run in Agent mode with Core Agent:
+- Grep query → see “Searching for …” progress part, then “Searched for …” when complete
+- Read file → see file path in invocation message
+- Failed tool (empty params) → see error state in tool part, not silent failure
+
+- [ ] **Step 4: Commit**
+
+### Task 10 (optional): Streaming tool-call preview in chat
+
+**Files:**
+- Modify: `src/vs/workbench/contrib/coreAgent/common/harness/coreAgentHarness.ts`
+- Modify: `src/vs/workbench/contrib/coreAgent/electron-browser/openAiChatCompletions.ts`
+
+If we want tool rows to appear **while the model is still streaming** (before `invokeTool`):
+
+- [ ] Call `languageModelToolsService.beginToolCall({ force: true, toolCallId, toolId, sessionResource, chatRequestId })` when a tool_use part first arrives from the LM stream
+- [ ] Call `updateToolStream(toolCallId, partialParameters)` as args accumulate in SSE
+- [ ] Existing `invokeTool` will transition the pending invocation from Streaming → Executing
+
+This is optional for v1 — removing `Hidden` alone makes tools visible once execution starts.
+
+---
+
 ## Phase 8 — Optional hardening (if still flaky)
 
 - [ ] **Non-streaming first for tool turns:** When `openAiTools.length > 0`, try `stream: false` first on providers with known streaming issues; stream only for final text-only response.
@@ -399,9 +458,9 @@ src/vs/workbench/contrib/coreAgent/
 │   ├── coreAgentProviderProfile.ts         NEW — per-model request tweaks
 │   ├── openAiChatCompletions.ts            MODIFY — delegate parsing, fix accumulator
 │   ├── harness/
-│   │   ├── coreAgentHarness.ts             MODIFY — circuit breaker
+│   │   ├── coreAgentHarness.ts             MODIFY — circuit breaker, optional streaming UI
 │   │   └── coreAgentHarnessDebug.ts        MODIFY — richer logs
-│   └── tools/*.ts                          MODIFY — better error messages
+│   └── tools/*.ts                          MODIFY — visible presentation, better error messages
 ├── electron-browser/
 │   ├── openAiChatCompletions.ts            MODIFY — fix streaming gate (Task 1)
 │   └── coreAgentLmProvider.ts              MODIFY — raw SSE logging, provider profiles
@@ -433,5 +492,6 @@ If the model truly sends no args (confirmed via Phase 0 fixtures), Phase 4 circu
 4. **Phase 4** — circuit breaker + tool error messages (~45 min)
 5. **Phase 5–6** — prompts, provider profiles, observability (~1 hr)
 6. **Phase 7** — verification
+7. **Phase 9** — show tool calls in chat UI (~30 min; mostly removing `Hidden`)
 
-Total estimate: **3–5 hours** focused work.
+Total estimate: **3–5 hours** focused work (excluding optional Phase 8 hardening and Task 10 streaming preview).
