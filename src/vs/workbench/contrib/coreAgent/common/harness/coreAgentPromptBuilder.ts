@@ -58,6 +58,7 @@ export function buildCoreAgentSystemPrompt(
 	const parts = [
 		'You are Core Agent, an expert coding assistant integrated into VS Code.',
 		modeInstructions[mode],
+		buildToolCallingInstructions(mode),
 		workspaceLine,
 		cwdLine,
 	].filter(Boolean);
@@ -67,6 +68,21 @@ export function buildCoreAgentSystemPrompt(
 	}
 
 	return parts.join('\n\n');
+}
+
+function buildToolCallingInstructions(mode: CoreAgentHarnessMode): string | undefined {
+	switch (mode) {
+		case CoreAgentHarnessMode.Agent:
+		case CoreAgentHarnessMode.Edit:
+			return [
+				'When calling tools, always provide all required parameters as JSON.',
+				'For grep_search, always include "query" with the exact term to find.',
+				'For read_file, always include "filePath". For list_dir, always include "path".',
+				'Never call a tool with empty parameters {}.',
+			].join('\n');
+		default:
+			return undefined;
+	}
 }
 
 export function extractPlanContextFromHistory(history: IChatAgentHistoryEntry[]): string | undefined {

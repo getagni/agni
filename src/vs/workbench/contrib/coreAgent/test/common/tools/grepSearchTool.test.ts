@@ -47,6 +47,7 @@ suite('CoreAgent grepSearchTool', () => {
 			assert.strictEqual(parsed.ok, false);
 			if (!parsed.ok) {
 				assert.match(parsed.error, /query/i);
+				assert.match(parsed.error, /grep_search\(/);
 			}
 		});
 

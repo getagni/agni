@@ -24,7 +24,7 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { CORE_AGENT_READ_FILE_TOOL_ID } from '../coreAgentConstants.js';
-import { clampLineRange, createCoreAgentToolErrorResult, formatFileContentsWithLineNumbers, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
+import { clampLineRange, createCoreAgentToolErrorResult, formatFileContentsWithLineNumbers, formatMissingParameterError, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 
 export interface ICoreAgentReadFileParams {
 	filePath: string;
@@ -36,7 +36,7 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read the contents of a file. Line numbers are 1-indexed. Use offset and limit for large files.',
+	modelDescription: 'Read file contents. REQUIRED: "filePath". Example: read_file({"filePath":"src/foo.ts"})',
 	source: ToolDataSource.Internal,
 	inputSchema: {
 		type: 'object',
@@ -76,7 +76,12 @@ export class CoreAgentReadFileTool implements IToolImpl {
 		const params = normalizeToolParameters(invocation.parameters);
 		const filePath = getStringParam(params, ['filePath', 'path', 'target_file']);
 		if (!filePath) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.readFile.missingPath', 'Missing required parameter "filePath".'));
+			return createCoreAgentToolErrorResult(formatMissingParameterError(
+				'read_file',
+				'filePath',
+				'read_file({ "filePath": "src/foo.ts" })',
+				'read_file({ "filePath": "package.json" })',
+			));
 		}
 
 		let uri;

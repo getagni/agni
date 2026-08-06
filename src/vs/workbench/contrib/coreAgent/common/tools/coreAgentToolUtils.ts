@@ -69,6 +69,19 @@ export function createCoreAgentToolErrorResult(message: string): IToolResult {
 	};
 }
 
+export function formatMissingParameterError(
+	toolName: string,
+	paramName: string,
+	expectedExample: string,
+	shortExample?: string,
+): string {
+	let message = `Missing required parameter "${paramName}". Expected: \`${expectedExample}\`.`;
+	if (shortExample) {
+		message += ` Example: \`${shortExample}\`.`;
+	}
+	return message;
+}
+
 export interface ITruncatedToolOutput {
 	readonly text: string;
 	readonly truncated: boolean;

@@ -95,4 +95,14 @@ suite('CoreAgent toolCallParser', () => {
 		const calls = replaySseToolCalls(events);
 		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
 	});
+
+	test('getCompletedToolCalls warns on malformed JSON arguments', () => {
+		const accumulator = new OpenAiStreamingToolCallAccumulator();
+		accumulator.applyDeltas([{ index: 0, id: 'call_1', function: { name: 'grep_search', arguments: '{"query":' } }]);
+		const warnings: string[] = [];
+		const calls = accumulator.getCompletedToolCalls(message => warnings.push(message));
+		assert.strictEqual(calls.length, 1);
+		assert.strictEqual(warnings.length, 1);
+		assert.match(warnings[0]!, /malformed tool call arguments/i);
+	});
 });
