@@ -19,7 +19,6 @@ import {
 	IToolInvocationPreparationContext,
 	IToolResult,
 	ToolDataSource,
-	ToolInvocationPresentation,
 	ToolProgress,
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
@@ -38,6 +37,7 @@ export const CoreAgentReadFileToolData: IToolData = {
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
 	modelDescription: 'Read file contents. REQUIRED: "filePath". Example: read_file({"filePath":"src/foo.ts"})',
 	source: ToolDataSource.Internal,
+	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['filePath'],
@@ -68,7 +68,6 @@ export class CoreAgentReadFileTool implements IToolImpl {
 		return {
 			invocationMessage: localize('coreAgent.readFile.invocation', 'Reading {0}', label),
 			pastTenseMessage: localize('coreAgent.readFile.pastTense', 'Read {0}', label),
-			presentation: ToolInvocationPresentation.Hidden,
 		};
 	}
 

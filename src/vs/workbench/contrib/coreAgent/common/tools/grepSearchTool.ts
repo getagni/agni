@@ -16,7 +16,6 @@ import {
 	IToolInvocationPreparationContext,
 	IToolResult,
 	ToolDataSource,
-	ToolInvocationPresentation,
 	ToolProgress,
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
@@ -45,6 +44,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
 	modelDescription: 'Search workspace text. REQUIRED: non-empty "query" string. Example call: grep_search({"query":"authentication"})',
 	source: ToolDataSource.Internal,
+	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['query'],
@@ -140,7 +140,6 @@ export class CoreAgentGrepSearchTool implements IToolImpl {
 		return {
 			invocationMessage: localize('coreAgent.grepSearch.invocation', 'Searching for "{0}"', label),
 			pastTenseMessage: localize('coreAgent.grepSearch.pastTense', 'Searched for "{0}"', label),
-			presentation: ToolInvocationPresentation.Hidden,
 		};
 	}
 
