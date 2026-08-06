@@ -12,6 +12,7 @@ import { IChatResponsePart, ILanguageModelChatMetadata, ILanguageModelChatRespon
 import { IToolData, IToolImpl, IToolInvocation, IToolResult } from '../../../../chat/common/tools/languageModelToolsService.js';
 import { MockLanguageModelToolsService } from '../../../../chat/test/common/tools/mockLanguageModelToolsService.js';
 import { CoreAgentHarness } from '../../../common/harness/coreAgentHarness.js';
+import { CoreAgentGrepSearchToolData, parseGrepSearchParams } from '../../../common/tools/grepSearchTool.js';
 import { CoreAgentReadFileToolData } from '../../../common/tools/readFileTool.js';
 
 class HarnessToolsService extends MockLanguageModelToolsService {
@@ -33,6 +34,20 @@ class HarnessToolsService extends MockLanguageModelToolsService {
 			throw new Error(`Unknown tool: ${dto.toolId}`);
 		}
 		return tool.invoke(dto, async () => 0, { report: () => { } }, CancellationToken.None);
+	}
+}
+
+class GrepHarnessToolsService extends MockLanguageModelToolsService {
+	override getTools(_model?: ILanguageModelChatMetadata): Iterable<IToolData> {
+		return [CoreAgentGrepSearchToolData];
+	}
+
+	override async invokeTool(dto: IToolInvocation): Promise<IToolResult> {
+		const parsed = parseGrepSearchParams(dto.parameters);
+		if (!parsed.ok) {
+			return { content: [{ kind: 'text', value: parsed.error }], toolResultError: parsed.error };
+		}
+		return { content: [{ kind: 'text', value: 'ok' }] };
 	}
 }
 
@@ -127,6 +142,48 @@ suite('CoreAgentHarness', () => {
 
 		assert.strictEqual(toolInvoked, true);
 		assert.strictEqual(callCount, 2);
+	});
+
+	test('run stops after repeated identical tool failures', async () => {
+		const toolsService = testDisposables.add(new GrepHarnessToolsService());
+
+		let callCount = 0;
+		/* eslint-disable local/code-no-any-casts */
+		const harness = new CoreAgentHarness(
+			{
+				sendChatRequest: async () => {
+					callCount++;
+					return createMockResponse([
+						{ type: 'tool_use', name: 'grep_search', toolCallId: `call_${callCount}`, parameters: {} },
+					]);
+				},
+				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
+			} as any,
+			toolsService,
+			{
+				getSession: () => ({
+					getRequests: () => [{
+						id: 'req-1',
+						modeInfo: { kind: ChatModeKind.Agent },
+					}],
+				}),
+			} as any,
+			{ getWorkspace: () => ({ folders: [] }) } as any,
+			{ error: () => { }, warn: () => { } } as any,
+		);
+		/* eslint-enable local/code-no-any-casts */
+
+		await harness.run({
+			sessionResource: URI.parse('chat:/session'),
+			requestId: 'req-1',
+			agentId: 'core-agent.hello',
+			message: 'find hiking',
+			variables: { variables: [] },
+			/* eslint-disable-next-line local/code-no-any-casts */
+			location: 0 as any,
+		}, () => { }, [], CancellationToken.None, { maxIterations: 10, maxRepeatedToolFailures: 3 });
+
+		assert.strictEqual(callCount, 3);
 	});
 });
 

@@ -21,7 +21,7 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { CORE_AGENT_LIST_DIR_MAX_ENTRIES, CORE_AGENT_LIST_DIR_MAX_OUTPUT_CHARS, CORE_AGENT_LIST_DIR_TOOL_ID } from '../coreAgentConstants.js';
-import { createCoreAgentToolErrorResult, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath, truncateToolOutputText } from './coreAgentToolUtils.js';
+import { createCoreAgentToolErrorResult, formatMissingParameterError, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath, truncateToolOutputText } from './coreAgentToolUtils.js';
 
 export interface ICoreAgentListDirParams {
 	path: string;
@@ -31,7 +31,7 @@ export const CoreAgentListDirToolData: IToolData = {
 	id: CORE_AGENT_LIST_DIR_TOOL_ID,
 	toolReferenceName: 'list_dir',
 	displayName: localize('coreAgent.listDir.displayName', 'List Directory'),
-	modelDescription: 'List files and directories in a path.',
+	modelDescription: 'List directory contents. REQUIRED: "path". Example: list_dir({"path":"."})',
 	source: ToolDataSource.Internal,
 	inputSchema: {
 		type: 'object',
@@ -69,7 +69,12 @@ export class CoreAgentListDirTool implements IToolImpl {
 		const params = normalizeToolParameters(invocation.parameters);
 		const pathParam = getStringParam(params, ['path', 'directory', 'dir']);
 		if (!pathParam) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.listDir.missingPath', 'Missing required parameter "path".'));
+			return createCoreAgentToolErrorResult(formatMissingParameterError(
+				'list_dir',
+				'path',
+				'list_dir({ "path": "." })',
+				'list_dir({ "path": "src" })',
+			));
 		}
 
 		let uri;

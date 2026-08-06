@@ -173,19 +173,27 @@ export class OpenAiStreamingToolCallAccumulator {
 		}
 	}
 
-	getCompletedToolCalls(): OpenAiToolCall[] {
+	getCompletedToolCalls(warn?: (message: string) => void): OpenAiToolCall[] {
 		const result: OpenAiToolCall[] = [];
 		for (const index of [...this._calls.keys()].sort((a, b) => a - b)) {
 			const entry = this._calls.get(index)!;
 			if (!entry.id || !entry.name) {
 				continue;
 			}
+			const argumentsValue = entry.arguments || '{}';
+			if (argumentsValue !== '{}' && argumentsValue.length > 0) {
+				try {
+					JSON.parse(argumentsValue);
+				} catch {
+					warn?.(`[CoreAgent][parse] malformed tool call arguments for ${entry.name} (index ${index}): ${argumentsValue.slice(0, 200)}`);
+				}
+			}
 			result.push({
 				id: entry.id,
 				type: 'function',
 				function: {
 					name: entry.name,
-					arguments: entry.arguments || '{}',
+					arguments: argumentsValue,
 				},
 			});
 		}

@@ -23,7 +23,7 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { CORE_AGENT_REPLACE_STRING_TOOL_ID } from '../coreAgentConstants.js';
-import { createCoreAgentToolErrorResult, getRawStringParam, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
+import { createCoreAgentToolErrorResult, formatMissingParameterError, getRawStringParam, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 
 export interface ICoreAgentReplaceStringParams {
 	filePath: string;
@@ -35,7 +35,7 @@ export const CoreAgentReplaceStringToolData: IToolData = {
 	id: CORE_AGENT_REPLACE_STRING_TOOL_ID,
 	toolReferenceName: 'replace_string_in_file',
 	displayName: localize('coreAgent.replaceString.displayName', 'Replace String'),
-	modelDescription: 'Replace a unique string in a file with a new value.',
+	modelDescription: 'Replace unique text in a file. REQUIRED: filePath, oldString, newString. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
 	source: ToolDataSource.Internal,
 	inputSchema: {
 		type: 'object',
@@ -72,13 +72,25 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 		const newString = getRawStringParam(params, ['newString', 'new_string', 'replace', 'replacement']);
 
 		if (!filePath) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingPath', 'Missing required parameter "filePath".'));
+			return createCoreAgentToolErrorResult(formatMissingParameterError(
+				'replace_string_in_file',
+				'filePath',
+				'replace_string_in_file({ "filePath": "a.ts", "oldString": "x", "newString": "y" })',
+			));
 		}
 		if (oldString === undefined) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingOldString', 'Missing required parameter "oldString".'));
+			return createCoreAgentToolErrorResult(formatMissingParameterError(
+				'replace_string_in_file',
+				'oldString',
+				'replace_string_in_file({ "filePath": "a.ts", "oldString": "x", "newString": "y" })',
+			));
 		}
 		if (newString === undefined) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.missingNewString', 'Missing required parameter "newString".'));
+			return createCoreAgentToolErrorResult(formatMissingParameterError(
+				'replace_string_in_file',
+				'newString',
+				'replace_string_in_file({ "filePath": "a.ts", "oldString": "x", "newString": "y" })',
+			));
 		}
 
 		let uri;

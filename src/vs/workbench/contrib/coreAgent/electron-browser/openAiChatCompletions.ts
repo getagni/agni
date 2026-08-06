@@ -201,7 +201,7 @@ export function createStreamingSseLanguageModelResponse(
 				}
 			}
 
-			const completedToolCalls = toolCallAccumulator.getCompletedToolCalls();
+			const completedToolCalls = toolCallAccumulator.getCompletedToolCalls(message => debugLog?.(message));
 			for (let i = emittedToolCallCount; i < completedToolCalls.length; i++) {
 				for (const part of openAiToolCallsToChatParts([completedToolCalls[i]!])) {
 					yield part;

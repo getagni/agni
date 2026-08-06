@@ -185,7 +185,7 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 			applySseToolCallsFromDataLine(data, toolCallAccumulator);
 		}
 		const text = foldStreamingTextChunks(pieces);
-		const toolCalls = toolCallAccumulator.getCompletedToolCalls();
+		const toolCalls = toolCallAccumulator.getCompletedToolCalls(message => this._debugLog(message));
 		if (toolCalls.length === 0) {
 			return createLanguageModelResponseFromText(text);
 		}

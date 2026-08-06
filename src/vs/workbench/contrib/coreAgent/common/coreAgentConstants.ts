@@ -12,6 +12,7 @@ export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
 
 export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 25;
+export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
 
 /** Maximum grep match lines returned to the model in one tool call. */
 export const CORE_AGENT_GREP_MAX_MATCH_LINES = 100;

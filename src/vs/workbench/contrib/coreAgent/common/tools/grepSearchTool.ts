@@ -28,6 +28,7 @@ import {
 } from '../coreAgentConstants.js';
 import {
 	createCoreAgentToolErrorResult,
+	formatMissingParameterError,
 	getStringParam,
 	normalizeToolParameters,
 	truncateToolOutputText,
@@ -42,7 +43,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	id: CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	toolReferenceName: 'grep_search',
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
-	modelDescription: 'Search for text in the workspace using ripgrep. Requires a non-empty "query" string.',
+	modelDescription: 'Search workspace text. REQUIRED: non-empty "query" string. Example call: grep_search({"query":"authentication"})',
 	source: ToolDataSource.Internal,
 	inputSchema: {
 		type: 'object',
@@ -64,9 +65,11 @@ export function parseGrepSearchParams(parameters: unknown): ParsedGrepSearchPara
 	if (!query) {
 		return {
 			ok: false,
-			error: localize(
-				'coreAgent.grepSearch.missingQuery',
-				'Missing required parameter "query". Provide a non-empty search string.',
+			error: formatMissingParameterError(
+				'grep_search',
+				'query',
+				'grep_search({ "query": "search term", "isRegexp": false })',
+				'grep_search({ "query": "hiking" })',
 			),
 		};
 	}

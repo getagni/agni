@@ -31,6 +31,7 @@ import {
 import { CoreAgentHarnessMode, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions } from './coreAgentHarnessTypes.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled } from '../../../../services/chat/common/coreAgentMode.js';
 import { normalizeToolParameters } from '../tools/coreAgentToolUtils.js';
+import { CoreAgentRepeatedToolFailureTracker } from './coreAgentHarnessCircuitBreaker.js';
 import {
 	ensureToolCallIds,
 	formatHarnessIterationTrace,
@@ -73,6 +74,8 @@ export class CoreAgentHarness {
 
 		const modelId = request.userSelectedModelId ?? `${CORE_AGENT_VENDOR}/${CORE_AGENT_DEFAULT_MODEL_ID}`;
 		const maxIterations = options.maxIterations ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxIterations;
+		const maxRepeatedToolFailures = options.maxRepeatedToolFailures ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxRepeatedToolFailures;
+		const failureTracker = new CoreAgentRepeatedToolFailureTracker(maxRepeatedToolFailures);
 		const availableTools = resolveCoreAgentTools(mode, this._languageModelToolsService.getTools(this._languageModelsService.lookupLanguageModel(modelId)));
 		const openAiTools = toOpenAiToolDefinitions(availableTools);
 		if (openAiTools.length === 0 && mode !== CoreAgentHarnessMode.Ask) {
@@ -190,6 +193,9 @@ export class CoreAgentHarness {
 						content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: errorText }], true)],
 					});
 					toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: errorText, isError: true });
+					if (this._tripRepeatedToolFailureBreaker(failureTracker, toolUse.name, normalizeToolParameters(toolUse.parameters), errorText, messages, debug)) {
+						return {};
+					}
 					continue;
 				}
 
@@ -222,6 +228,16 @@ export class CoreAgentHarness {
 						preview: resultText,
 						isError: !!toolResult.toolResultError,
 					});
+					if (toolResult.toolResultError && this._tripRepeatedToolFailureBreaker(
+						failureTracker,
+						toolUse.name,
+						invocation.parameters,
+						resultText,
+						messages,
+						debug,
+					)) {
+						return {};
+					}
 				} catch (err) {
 					if (token.isCancellationRequested) {
 						break;
@@ -237,6 +253,9 @@ export class CoreAgentHarness {
 						preview: message,
 						isError: true,
 					});
+					if (this._tripRepeatedToolFailureBreaker(failureTracker, toolUse.name, invocation.parameters, message, messages, debug)) {
+						return {};
+					}
 				}
 			}
 
@@ -250,6 +269,33 @@ export class CoreAgentHarness {
 		this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(iterationTrace)}`);
 		progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
 		return {};
+	}
+
+	private _tripRepeatedToolFailureBreaker(
+		failureTracker: CoreAgentRepeatedToolFailureTracker,
+		toolName: string,
+		parameters: Record<string, unknown>,
+		errorText: string,
+		messages: IChatMessage[],
+		debug: boolean,
+	): boolean {
+		if (!failureTracker.recordFailure(toolName, parameters, errorText)) {
+			return false;
+		}
+
+		const nudge = localize(
+			'coreAgent.repeatedToolFailure',
+			'Tool {0} failed repeatedly with the same error. Respond with text explaining what you need instead of calling tools again.',
+			toolName,
+		);
+		if (debug) {
+			this._logService.warn(`[CoreAgent][harness] circuit breaker tripped for ${toolName} after repeated failures`);
+		}
+		messages.push({
+			role: ChatMessageRole.User,
+			content: [{ type: 'text', value: nudge }],
+		});
+		return true;
 	}
 
 	private _collectResponsePart(
