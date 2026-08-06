@@ -5,7 +5,21 @@
 
 import { IJSONSchema } from '../../../../base/common/jsonSchema.js';
 import { ChatMessageRole, IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
+import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
+
+export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallParser.js';
+export {
+	applySseToolCallsFromDataLine,
+	extractToolCallArguments,
+	normalizeToolCallItem,
+	OpenAiStreamingToolCallAccumulator,
+	parseToolCallDeltas,
+	parseToolCalls,
+	replaySseToolCalls,
+	serializeToolCallArguments,
+	synthesizeToolCallId,
+} from './coreAgentToolCallParser.js';
 
 export interface OpenAiChatMessage {
 	role: 'system' | 'user' | 'assistant' | 'tool';
@@ -21,25 +35,6 @@ export interface OpenAiToolDefinition {
 		name: string;
 		description: string;
 		parameters: IJSONSchema;
-	};
-}
-
-export interface OpenAiToolCall {
-	id: string;
-	type: 'function';
-	function: {
-		name: string;
-		arguments: string;
-	};
-}
-
-export interface OpenAiToolCallDelta {
-	index: number;
-	id?: string;
-	type?: 'function';
-	function?: {
-		name?: string;
-		arguments?: string;
 	};
 }
 
@@ -191,188 +186,6 @@ export function extractPartsFromSseDataLine(data: string): OpenAiChatCompletionP
 		return { text: '', toolCalls: [] };
 	}
 	return extractPartsFromChatCompletionJson(data);
-}
-
-export function parseToolCalls(raw: unknown): OpenAiToolCall[] {
-	if (!Array.isArray(raw)) {
-		return [];
-	}
-	const result: OpenAiToolCall[] = [];
-	for (const item of raw) {
-		if (!item || typeof item !== 'object') {
-			continue;
-		}
-		const id = (item as { id?: unknown }).id;
-		const fn = (item as { function?: unknown }).function;
-		if (typeof id !== 'string' || !fn || typeof fn !== 'object') {
-			continue;
-		}
-		const name = (fn as { name?: unknown }).name;
-		if (typeof name !== 'string') {
-			continue;
-		}
-		result.push({
-			id,
-			type: 'function',
-			function: {
-				name,
-				arguments: extractToolCallArgumentsFromFunction(fn as object) ?? '{}',
-			},
-		});
-	}
-	return result;
-}
-
-function serializeToolCallArguments(args: unknown): string {
-	if (typeof args === 'string') {
-		return args;
-	}
-	if (args && typeof args === 'object') {
-		try {
-			return JSON.stringify(args);
-		} catch {
-			return '{}';
-		}
-	}
-	return '{}';
-}
-
-function extractToolCallArgumentsFromFunction(fn: object): string | undefined {
-	const record = fn as Record<string, unknown>;
-	for (const key of ['arguments', 'input', 'parameters'] as const) {
-		const value = record[key];
-		if (value !== undefined && value !== null) {
-			return serializeToolCallArguments(value);
-		}
-	}
-	return undefined;
-}
-
-export class OpenAiStreamingToolCallAccumulator {
-	private readonly _calls = new Map<number, { id?: string; name?: string; arguments: string }>();
-
-	applyDeltas(deltas: OpenAiToolCallDelta[]): void {
-		for (const delta of deltas) {
-			let entry = this._calls.get(delta.index);
-			if (!entry) {
-				entry = { arguments: '' };
-				this._calls.set(delta.index, entry);
-			}
-			if (delta.id) {
-				entry.id = delta.id;
-			}
-			if (delta.function?.name) {
-				entry.name = delta.function.name;
-			}
-			if (delta.function?.arguments !== undefined) {
-				const incoming = delta.function.arguments;
-				if (incoming.startsWith('{') && entry.arguments.startsWith('{')) {
-					// Some providers re-send a complete JSON object each chunk (cumulative style).
-					try {
-						JSON.parse(incoming);
-						entry.arguments = incoming;
-					} catch {
-						entry.arguments += incoming;
-					}
-				} else {
-					entry.arguments += incoming;
-				}
-			}
-		}
-	}
-
-	getCompletedToolCalls(): OpenAiToolCall[] {
-		const result: OpenAiToolCall[] = [];
-		for (const index of [...this._calls.keys()].sort((a, b) => a - b)) {
-			const entry = this._calls.get(index)!;
-			if (!entry.id || !entry.name) {
-				continue;
-			}
-			result.push({
-				id: entry.id,
-				type: 'function',
-				function: {
-					name: entry.name,
-					arguments: entry.arguments || '{}',
-				},
-			});
-		}
-		return result;
-	}
-}
-
-export function parseToolCallDeltas(raw: unknown): OpenAiToolCallDelta[] {
-	if (!Array.isArray(raw)) {
-		return [];
-	}
-	const result: OpenAiToolCallDelta[] = [];
-	for (const item of raw) {
-		if (!item || typeof item !== 'object') {
-			continue;
-		}
-		const rawIndex = (item as { index?: unknown }).index;
-		const index = typeof rawIndex === 'number' ? rawIndex : result.length;
-		const fn = (item as { function?: unknown }).function;
-		result.push({
-			index,
-			id: typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : undefined,
-			type: (item as { type?: unknown }).type === 'function' ? 'function' : undefined,
-			function: fn && typeof fn === 'object' ? {
-				name: typeof (fn as { name?: unknown }).name === 'string' ? (fn as { name: string }).name : undefined,
-				arguments: extractToolCallArgumentsFromFunction(fn as object),
-			} : undefined,
-		});
-	}
-	return result;
-}
-
-/** Apply tool call deltas from a single SSE `data:` JSON payload into the accumulator. */
-export function applySseToolCallsFromDataLine(data: string, accumulator: OpenAiStreamingToolCallAccumulator): void {
-	if (data === '[DONE]') {
-		return;
-	}
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(data);
-	} catch {
-		return;
-	}
-	if (!parsed || typeof parsed !== 'object') {
-		return;
-	}
-	const choices = (parsed as { choices?: unknown }).choices;
-	if (!Array.isArray(choices) || choices.length === 0) {
-		return;
-	}
-	const choice = choices[0];
-	if (!choice || typeof choice !== 'object') {
-		return;
-	}
-
-	const deltaToolCalls = parseToolCallDeltas((choice as { delta?: { tool_calls?: unknown } }).delta?.tool_calls);
-	if (deltaToolCalls.length > 0) {
-		accumulator.applyDeltas(deltaToolCalls);
-	}
-
-	const messageToolCalls = parseToolCalls((choice as { message?: { tool_calls?: unknown } }).message?.tool_calls);
-	for (let i = 0; i < messageToolCalls.length; i++) {
-		const call = messageToolCalls[i]!;
-		accumulator.applyDeltas([{
-			index: i,
-			id: call.id,
-			type: 'function',
-			function: call.function,
-		}]);
-	}
-}
-
-/** Replay SSE JSON event lines and return completed tool calls (for tests and fixtures). */
-export function replaySseToolCalls(events: readonly string[]): OpenAiToolCall[] {
-	const accumulator = new OpenAiStreamingToolCallAccumulator();
-	for (const event of events) {
-		applySseToolCallsFromDataLine(event, accumulator);
-	}
-	return accumulator.getCompletedToolCalls();
 }
 
 export function openAiToolCallsToChatParts(toolCalls: OpenAiToolCall[]): IChatResponseToolUsePart[] {
