@@ -6,6 +6,7 @@
 import { IJSONSchema } from '../../../../base/common/jsonSchema.js';
 import { ChatMessageRole, IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
 import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
+import { ICoreAgentProviderProfile } from './coreAgentProviderProfile.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
 
 export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallParser.js';
@@ -226,6 +227,7 @@ export function buildChatCompletionsRequestBody(
 	messages: OpenAiChatMessage[],
 	stream: boolean,
 	options?: ICoreAgentLanguageModelRequestOptions,
+	profile?: ICoreAgentProviderProfile,
 ): string {
 	const body: Record<string, unknown> = {
 		model: modelId,
@@ -235,6 +237,12 @@ export function buildChatCompletionsRequestBody(
 	if (options?.tools?.length) {
 		body.tools = options.tools;
 		body.tool_choice = options.toolChoice ?? 'auto';
+		if (profile?.parallelToolCalls === false) {
+			body.parallel_tool_calls = false;
+		}
+	}
+	if (profile?.extraRequestFields) {
+		Object.assign(body, profile.extraRequestFields);
 	}
 	return JSON.stringify(body);
 }

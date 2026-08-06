@@ -181,6 +181,7 @@ suite('CoreAgent openAiChatCompletions', () => {
 		r = coalesceStreamingTextChunk(acc, 'Hello world');
 		assert.strictEqual(r.delta, ' world');
 		assert.strictEqual(r.accumulated, 'Hello world');
+		acc = r.accumulated;
 
 		r = coalesceStreamingTextChunk(acc, '!');
 		assert.strictEqual(r.delta, '!');

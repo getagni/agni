@@ -37,6 +37,7 @@ import {
 	formatHarnessIterationTrace,
 	ICoreAgentHarnessIterationLog,
 	summarizeOpenAiMessagesForLog,
+	summarizeOpenAiToolDefinitionsForLog,
 	truncateForCoreAgentLog,
 } from './coreAgentHarnessDebug.js';
 
@@ -99,7 +100,7 @@ export class CoreAgentHarness {
 		const debug = isCustomLlmDebugEnabled();
 
 		if (debug) {
-			this._logService.info(`[CoreAgent][harness] start mode=${mode} tools=${openAiTools.map(t => t.function.name).join(', ')} maxIterations=${maxIterations}`);
+			this._logService.info(`[CoreAgent][harness] start mode=${mode} tools=${summarizeOpenAiToolDefinitionsForLog(openAiTools)} maxIterations=${maxIterations}`);
 		}
 
 		for (let iteration = 0; iteration < maxIterations; iteration++) {
