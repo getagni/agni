@@ -87,6 +87,15 @@ suite('CoreAgent toolCallParser', () => {
 		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
 	});
 
+	test('getAccumulatedDebugState exposes in-progress tool call args', () => {
+		const accumulator = new OpenAiStreamingToolCallAccumulator();
+		accumulator.applyDeltas([{ index: 0, id: 'call_1', function: { name: 'grep_search', arguments: '{"query"' } }]);
+		const state = accumulator.getAccumulatedDebugState();
+		assert.strictEqual(state.length, 1);
+		assert.strictEqual(state[0]?.name, 'grep_search');
+		assert.strictEqual(state[0]?.arguments, '{"query"');
+	});
+
 	test('replaySseToolCalls merges args-only delta after name chunk', () => {
 		const events = [
 			'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}',

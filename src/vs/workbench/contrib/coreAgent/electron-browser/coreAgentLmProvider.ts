@@ -34,7 +34,8 @@ import {
 	toOpenAiMessages,
 } from './openAiChatCompletions.js';
 import { OpenAiStreamingToolCallAccumulator } from '../common/openAiChatCompletions.js';
-import { summarizeOpenAiMessagesForLog } from '../common/harness/coreAgentHarnessDebug.js';
+import { resolveCoreAgentProviderProfile } from '../common/coreAgentProviderProfile.js';
+import { summarizeOpenAiMessagesForLog, summarizeOpenAiToolDefinitionsForLog } from '../common/harness/coreAgentHarnessDebug.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, readCustomLlmEnv } from '../../../services/chat/common/coreAgentMode.js';
 
 export class CoreAgentLmProvider extends Disposable implements ILanguageModelChatProvider {
@@ -108,11 +109,16 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 		const apiModelId = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : (modelId || CORE_AGENT_DEFAULT_MODEL_ID);
 
 		const requestOptions = getCoreAgentRequestOptions(options);
+		const profile = resolveCoreAgentProviderProfile(apiModelId);
+		const hasTools = (requestOptions?.tools?.length ?? 0) > 0;
 
 		const tryStream = async (stream: boolean): Promise<ILanguageModelChatResponse> => {
-			const body = buildChatCompletionsRequestBody(apiModelId, openAiMessages, stream, requestOptions);
+			const body = buildChatCompletionsRequestBody(apiModelId, openAiMessages, stream, requestOptions, profile);
 			if (isCustomLlmDebugEnabled()) {
-				this._debugLog(`[CoreAgent][request] tools=${requestOptions?.tools?.length ?? 0} messages=${openAiMessages.length}`);
+				this._debugLog(`[CoreAgent][request] profile=${profile.id} tools=${requestOptions?.tools?.length ?? 0} messages=${openAiMessages.length}`);
+				if (requestOptions?.tools?.length) {
+					this._debugLog(`[CoreAgent][request] tool schemas: ${summarizeOpenAiToolDefinitionsForLog(requestOptions.tools)}`);
+				}
 				this._debugLog(`[CoreAgent][request] message tail:\n${summarizeOpenAiMessagesForLog(openAiMessages)}`);
 			}
 			this._debugLog(`[CoreAgent][stream] POST ${url} stream=${stream} model=${apiModelId}`);
@@ -158,6 +164,10 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 		};
 
 		try {
+			if (hasTools && profile.preferNonStreamingToolCalls) {
+				this._debugLog(`[CoreAgent][request] profile=${profile.id} using non-streaming tool request`);
+				return await tryStream(false);
+			}
 			return await tryStream(true);
 		} catch (err) {
 			this._logService.warn('[CoreAgent] streaming request failed, retrying without stream', err);

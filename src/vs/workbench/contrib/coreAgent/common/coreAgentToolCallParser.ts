@@ -173,6 +173,18 @@ export class OpenAiStreamingToolCallAccumulator {
 		}
 	}
 
+	getAccumulatedDebugState(): { index: number; id?: string; name?: string; arguments: string }[] {
+		return [...this._calls.keys()].sort((a, b) => a - b).map(index => {
+			const entry = this._calls.get(index)!;
+			return {
+				index,
+				id: entry.id,
+				name: entry.name,
+				arguments: entry.arguments,
+			};
+		});
+	}
+
 	getCompletedToolCalls(warn?: (message: string) => void): OpenAiToolCall[] {
 		const result: OpenAiToolCall[] = [];
 		for (const index of [...this._calls.keys()].sort((a, b) => a - b)) {

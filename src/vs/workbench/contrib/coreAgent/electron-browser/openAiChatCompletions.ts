@@ -16,8 +16,10 @@ import {
 	ICoreAgentLanguageModelRequestOptions,
 	openAiToolCallsToChatParts,
 	OpenAiStreamingToolCallAccumulator,
+	parseToolCallDeltas,
 	splitSseChunk,
 } from '../common/openAiChatCompletions.js';
+import { extractFinishReasonFromSseDataLine, formatToolCallParseLogLine } from '../common/harness/coreAgentHarnessDebug.js';
 
 export {
 	applySseToolCallsFromDataLine,
@@ -56,11 +58,38 @@ function processSseDataLine(
 	data: string,
 	toolCallAccumulator: OpenAiStreamingToolCallAccumulator,
 	debugLog?: CoreAgentStreamDebugLog,
+	sseEventIndex?: number,
 ): void {
 	if (data.includes('tool_calls')) {
 		debugLog?.(`[CoreAgent][stream][raw] ${data}`);
 	}
+
+	let deltaToolCallCount = 0;
+	if (data !== '[DONE]') {
+		try {
+			const parsed = JSON.parse(data) as { choices?: { delta?: { tool_calls?: unknown } }[] };
+			deltaToolCallCount = parseToolCallDeltas(parsed.choices?.[0]?.delta?.tool_calls).length;
+		} catch {
+			// ignore malformed SSE payload
+		}
+	}
+
 	applySseToolCallsFromDataLine(data, toolCallAccumulator);
+
+	if (!debugLog || sseEventIndex === undefined) {
+		return;
+	}
+	if (deltaToolCallCount > 0 || data.includes('tool_calls')) {
+		debugLog(formatToolCallParseLogLine(sseEventIndex, deltaToolCallCount, toolCallAccumulator.getAccumulatedDebugState()));
+		const finishReason = extractFinishReasonFromSseDataLine(data);
+		if (finishReason === 'tool_calls') {
+			const hasEmptyArgs = toolCallAccumulator.getAccumulatedDebugState().some(entry =>
+				!entry.arguments || entry.arguments === '{}' || entry.arguments.trim() === '');
+			if (hasEmptyArgs) {
+				debugLog(`[CoreAgent][parse] sse#${sseEventIndex} WARNING: args empty at finish_reason=tool_calls`);
+			}
+		}
+	}
 }
 
 function getCoreAgentRequestOptions(options: ILanguageModelChatRequestOptions): ICoreAgentLanguageModelRequestOptions | undefined {
@@ -180,7 +209,7 @@ export function createStreamingSseLanguageModelResponse(
 						}
 					}
 
-					processSseDataLine(data, toolCallAccumulator, debugLog);
+					processSseDataLine(data, toolCallAccumulator, debugLog, sseEventIndex);
 				}
 			}
 
@@ -196,7 +225,7 @@ export function createStreamingSseLanguageModelResponse(
 								yield { type: 'text', value: coalesced.delta };
 							}
 						}
-						processSseDataLine(data, toolCallAccumulator, debugLog);
+						processSseDataLine(data, toolCallAccumulator, debugLog, sseEventIndex);
 					}
 				}
 			}

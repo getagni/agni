@@ -3,8 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { IJSONSchema } from '../../../../../base/common/jsonSchema.js';
 import { IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
-import { OpenAiChatMessage } from '../openAiChatCompletions.js';
+import { OpenAiChatMessage, OpenAiToolDefinition } from '../openAiChatCompletions.js';
 
 export interface ICoreAgentHarnessIterationLog {
 	readonly iteration: number;
@@ -42,6 +43,47 @@ export function summarizeOpenAiMessagesForLog(messages: readonly OpenAiChatMessa
 		}
 		return `{role:${message.role} content:${JSON.stringify(truncateForCoreAgentLog(message.content ?? ''))}}`;
 	}).join('\n');
+}
+
+export function summarizeOpenAiToolDefinitionsForLog(tools: readonly OpenAiToolDefinition[]): string {
+	if (tools.length === 0) {
+		return '(none)';
+	}
+	return tools.map(tool => {
+		const schema = tool.function.parameters as IJSONSchema | undefined;
+		const required = Array.isArray(schema?.required) ? schema!.required!.join(',') : '';
+		return `${tool.function.name}(required=[${required || '-'}])`;
+	}).join(', ');
+}
+
+export function formatToolCallParseLogLine(
+	sseEventIndex: number,
+	deltaToolCallCount: number,
+	accumulated: readonly { index: number; name?: string; arguments: string }[],
+): string {
+	const snapshots = accumulated.map(entry => {
+		let normalized = entry.arguments || '{}';
+		try {
+			normalized = JSON.stringify(JSON.parse(normalized));
+		} catch {
+			// keep raw fragment
+		}
+		return `index=${entry.index} name=${entry.name ?? '?'} args=${JSON.stringify(truncateForCoreAgentLog(normalized, 120))}`;
+	}).join(' | ') || '(none)';
+	return `[CoreAgent][parse] sse#${sseEventIndex} deltaToolCalls=${deltaToolCallCount} → accumulated {${snapshots}}`;
+}
+
+export function extractFinishReasonFromSseDataLine(data: string): string | undefined {
+	if (data === '[DONE]') {
+		return undefined;
+	}
+	try {
+		const parsed = JSON.parse(data) as { choices?: { finish_reason?: unknown }[] };
+		const reason = parsed.choices?.[0]?.finish_reason;
+		return typeof reason === 'string' ? reason : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 export function formatHarnessIterationTrace(trace: readonly ICoreAgentHarnessIterationLog[]): string {
