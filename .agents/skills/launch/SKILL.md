@@ -7,27 +7,35 @@ description: "Launch Code OSS (VS Code from sources) into an isolated throwaway 
 
 You're working on VS Code itself and you want to:
 
-1. Launch a Code OSS build from sources that is **already signed in** (Copilot, GitHub, etc.) so chat / agent flows work end-to-end.
+1. Launch a Code OSS build from sources with **Core Agent** (`CUSTOM_LLM_*` env vars) so chat / agent flows work end-to-end **without GitHub or OS keychain auth**.
 2. Drive it with `@playwright/cli` over CDP (UI automation).
 3. Optionally attach a debugger via **dap-cli** to set breakpoints in the renderer, extension host, or main process.
 4. Run multiple instances at once without port conflicts.
 
-This skill provides a launcher that clones an authenticated user-data-dir to a throwaway temp folder, picks free ports for every debug surface, and prints them as JSON so you can pick them up programmatically.
+This skill provides a launcher that creates a throwaway temp profile, picks free ports for every debug surface, and prints them as JSON so you can pick them up programmatically.
 
-The clone is **slim**: workspace storage, browser caches, file history, cached VSIX backups, and old logs are excluded by default. Auth tokens themselves live in the OS keychain (shared automatically) plus small files inside `User/globalStorage` - both of which *are* preserved.
+**Default behavior:** fresh profile + Core Agent (`CUSTOM_LLM_*` env vars). Launch passes `--use-inmemory-secretstorage` and disables auth/Copilot extensions so nothing touches the macOS keychain. This is how agents in this repo should always launch Code OSS.
+
+**Legacy Copilot path:** pass `--copilot-seed` to slim-copy from an authenticated profile (`~/.vscode-oss-dev` by default). Uses real SecretStorage/keychain (no in-memory override).
 
 ## Prerequisites
 
 - macOS or Linux. The launcher is a bash script and depends on `rsync`, `curl`, `nohup`, and Node on `PATH`. The example caller snippets below also use `jq` (parse the JSON output) and `lsof` (kill-by-port fallback) — install those if you plan to use them, but the launcher itself does not require them.
 - A VS Code checkout with `node_modules/` installed (`npm install` if missing — do **not** symlink from a sibling worktree; that breaks builds in subtle ways).
 - A VS Code checkout with sources built. Run `npm run compile` once (one-shot) or `npm run watch` for incremental rebuilds. Both build the full client **and** all built-in extensions under `extensions/`. You must build the full product to run successfully, building just the client is not enough.
-- An **authenticated** Code OSS profile to seed from. By default the launcher uses `~/.vscode-oss-dev`, which is the user-data-dir the repo's `launch.json` configs use - if the user has ever signed in to Copilot in a dev build, this should work. Only pass `--source-user-data-dir <path>` (or set `$CODE_OSS_DEV_AUTHED_USER_DATA_DIR`) when you specifically want to seed from a different profile (e.g. your regular `~/Library/Application Support/Code` install).
-  - If Code OSS launches and needs a sign-in, don't give up! Use the questions tool to ask the user to sign in.
+- **Core Agent credentials (required):** export before every launch — **do not** store in the macOS keychain; Core Agent reads process env only:
+  ```bash
+  export CUSTOM_LLM_URL='https://your-endpoint/v1/chat/completions'
+  export CUSTOM_LLM_TOKEN='your-token'
+  # optional: export CUSTOM_LLM_DEBUG=1
+  ```
+  For repeated runs, copy `.env.local.example` → `.env.local` (gitignored) and `set -a && source .env.local && set +a`.
+- **Legacy Copilot seed (optional):** pass `--copilot-seed` (and optionally `--source-user-data-dir <path>`) only when you explicitly need Copilot auth instead of Core Agent.
 - `@playwright/cli` available (it's a devDependency in the vscode repo - `npm install` then use `npx @playwright/cli`).
 - For debugger work: `dap-cli` on `PATH`. If debugger support would be useful but the `dap-cli` skill is not present, prompt the user to install it from https://github.com/roblourens/dap-cli.
 - CSS selectors are internal implementation details. If a selector-based `eval` stops working, take a fresh `snapshot`, inspect the current DOM, and update the selector rather than assuming an old one still applies.
 
-> The launcher **copies** the source profile to a temp dir and never mutates the original. Each launch gets its own isolated `--user-data-dir` and `--extensions-dir`.
+> Each launch gets its own isolated `--user-data-dir`, `--extensions-dir`, and `--shared-data-dir`. The default creates a **fresh** profile; `--copilot-seed` copies from a source profile without mutating the original.
 
 > The launcher always sets `files.simpleDialog.enable: true` in the launched profile's `User/settings.json`. This is required for automation: VS Code's native OS file dialogs cannot be driven via `@playwright/cli` over CDP and are completely unreachable over SSH on headless macOS. The simple (quick-input) dialog can be navigated with `press` and clipboard paste. The override is per-launch and only affects throwaway profiles.
 
@@ -37,18 +45,43 @@ The launcher script lives next to this SKILL.md at `scripts/launch.sh`. Resolve 
 
 ```bash
 # LAUNCH=<dir-of-this-SKILL.md>/scripts/launch.sh
-"$LAUNCH"                                    # default: workbench
-"$LAUNCH" --agents                           # Agents window
-"$LAUNCH" -- <workspace-path>                # forward extra args to code.sh
-"$LAUNCH" --source-user-data-dir <path>      # pick a specific authed profile
-"$LAUNCH" --repo <vscode-repo-root>          # if not run from the repo
-"$LAUNCH" --clone-extensions                 # start with a copy of the source extensions/ (~few seconds)
-"$LAUNCH" --full                             # skip slim excludes; copy everything
+"$LAUNCH"                                        # Core Agent (default): fresh profile
+"$LAUNCH" --agents                               # Agents window
+"$LAUNCH" -- /path/to/workspace                  # open a specific folder
+"$LAUNCH" --repo <vscode-repo-root>              # if not run from the repo
+"$LAUNCH" --copilot-seed                         # legacy: slim-copy from ~/.vscode-oss-dev
+"$LAUNCH" --copilot-seed --source-user-data-dir <path>  # legacy: different authed seed
+"$LAUNCH" --copilot-seed --clone-extensions      # legacy: also copy extensions/
+"$LAUNCH" --copilot-seed --full                  # legacy: copy entire seed profile
 ```
 
-### What gets copied (slim mode, the default)
+### Feature test health check
 
-The exclude list mirrors the one used by VS Code's own perf-test skill (`.github/skills/auto-perf-optimize`), which is known to keep Copilot auth and language-model availability working. Specifically `WebStorage/`, `Service Worker/`, `Local Storage/`, `Cookies`, `Network Persistent State`, `TransportSecurity`, `Trust Tokens`, `Preferences`, `machineid`, and the entire `User/globalStorage/` (which holds `state.vscdb` - where extension `SecretStorage` blobs live, encrypted with the OS keychain key) are all preserved. Auth tokens themselves stay in the OS keychain, which is per-user, so they follow automatically.
+Run the bundled smoke runner before or after feature work:
+
+```bash
+set -a && source .env.local && set +a   # or export CUSTOM_LLM_* manually
+node .agents/skills/launch/scripts/core-agent-smoke.mts
+```
+
+Writes `.build/launch-skill/smoke/<timestamp>/summary.json` + screenshots. Exit 0 means launch → chat → model reply succeeded.
+
+### Regression tests
+
+```bash
+npm run test:launch-skill              # fast: env validation, flag errors (no Code OSS spawn)
+npm run test:launch-skill:integration  # spawns Code OSS, verifies CDP JSON (~3s)
+npm run smoke:core-agent               # full chat smoke (requires real CUSTOM_LLM_* in .env.local)
+npm run smoke:mode-picker              # mode picker lists Agent + Plan
+npm run smoke:mode-picker -- --debug   # save tab-list/snapshot/picker-state on failure
+npm run smoke:mode-picker -- --keep-open  # leave window up for manual inspection
+```
+
+### What gets copied (`--copilot-seed` only)
+
+The default launch uses a **fresh empty profile** — nothing is copied, no keychain secrets.
+
+With `--copilot-seed`, the exclude list mirrors VS Code's perf-test skill (`.github/skills/auto-perf-optimize`). `User/globalStorage/` (SecretStorage blobs, keychain-encrypted) is preserved in slim mode.
 
 Excluded (transient, regenerable, or known-not-needed):
 - `User/workspaceStorage/` - per-workspace state, **including stored chat sessions** (often multi-GB)
@@ -59,16 +92,16 @@ Excluded (transient, regenerable, or known-not-needed):
 - `Backups`, `blob_storage`, `BrowserMetrics`, `Crashpad`, `Session Storage`
 - `Singleton*`, `*.lock`, `*.sock` (would conflict with the source instance)
 
-`extensions/` defaults to a **fresh empty directory** - fastest and conflict-free, but the launched instance starts with no third-party extensions installed. Pass `--clone-extensions` to copy the source extensions dir into the temp profile so the new instance is independent of the source. Pass `--full` to skip all excludes if you suspect the slim copy is missing something you need.
+`extensions/` is always a **fresh empty directory** unless `--copilot-seed --clone-extensions` (or `--full`) is used.
 
 > **Why never share the source `extensions/` dir directly?** The extension management service writes a shared `.obsolete` file; two concurrent writers crash each other's shared background process. The launcher always uses an isolated extensions dir for the same reason it uses `--shared-data-dir` (see below).
 
-> If the launched window says "language model unavailable" or otherwise looks unauthed, ask the user to sign in.
+> If the window shows "Sign in to GitHub" or "language model unavailable", confirm `CUSTOM_LLM_URL` + `CUSTOM_LLM_TOKEN` are exported in the **same shell** that runs `launch.sh` (you did not pass `--copilot-seed`). Reload after fixing env vars if needed.
 
 The script runs pre-launch (electron download, compile-if-missing, built-in extensions) **in the foreground**, then starts Code OSS detached and **blocks until the renderer's CDP endpoint is responding** (up to ~90s) before printing the JSON line on stdout. If anything fails — preLaunch errors, code.sh exits early, CDP never opens — the script exits non-zero and dumps the relevant log tail to stderr.
 
 ```json
-{"pid":12345,"cdpPort":53111,"extHostPort":53112,"mainPort":53113,"agentHostPort":53114,"userDataDir":".../user-data","extensionsDir":".../extensions","sharedDataDir":".../shared-data","runDir":"...","logFile":".../code.log","repo":"...","agents":false}
+{"pid":12345,"cdpPort":53111,"extHostPort":53112,"mainPort":53113,"agentHostPort":53114,"userDataDir":".../user-data","extensionsDir":".../extensions","sharedDataDir":".../shared-data","runDir":"...","logFile":".../code.log","repo":"...","agents":false,"copilotSeed":false}
 ```
 
 Capture it with `jq` — no retry loop needed, CDP is already up when the JSON is printed:
@@ -192,14 +225,14 @@ Because the launch skill is built around isolation, the natural workload is **ma
 ```bash
 # In agent A's shell:
 PW_SESSION="agent-A-$$"
-INFO=$("$LAUNCH" --agents -- --use-mock-keychain | tail -n1)
+INFO=$("$LAUNCH" --agents | tail -n1)
 CDP=$(jq -r .cdpPort <<<"$INFO")
 npx @playwright/cli -s=$PW_SESSION attach --cdp=http://127.0.0.1:$CDP
 "$PASTE" "prompt for A"   # helper picks up $PW_SESSION
 
 # In agent B's shell (running concurrently):
 PW_SESSION="agent-B-$$"
-INFO=$("$LAUNCH" --agents -- --use-mock-keychain | tail -n1)
+INFO=$("$LAUNCH" --agents | tail -n1)
 CDP=$(jq -r .cdpPort <<<"$INFO")
 npx @playwright/cli -s=$PW_SESSION attach --cdp=http://127.0.0.1:$CDP
 "$PASTE" "prompt for B"
@@ -335,4 +368,5 @@ Code OSS is a full Electron app and easily eats 1-4 GB. Always clean up.
 - **`launch.sh` exits non-zero with a log tail** - either pre-launch failed, `code.sh` died before CDP came up, or CDP never opened within 90s. The tail printed to stderr is from `runDir/code.log` - read it to diagnose.
 - **Snapshot shows the wrong page or no expected controls** - use `tab-list`, switch with `tab-select <index>` if needed, then re-snapshot before interacting.
 - **CLI typing commands complete but the input stays empty** - focus chat with the platform shortcut, use `press` or clipboard paste rather than `fill` / `type`, then verify the input state before sending.
-- **Auth missing in the launched window** - confirm the source profile is actually authed (`ls "$SOURCE_UDD"` should contain `User/`, and `ls "$SOURCE_UDD/User/globalStorage"` should show persisted extension state). Some auth lives in the OS keychain - that's per-user, so it follows automatically as long as you're running as the same user.
+- **Auth missing / "Sign in to GitHub" welcome** — confirm `CUSTOM_LLM_*` are exported and you did **not** pass `--copilot-seed`.
+- **macOS keychain prompt** — you are likely NOT using `launch.sh` (e.g. F5 from `.vscode/launch.json` still uses `~/.vscode-oss-dev` + real SecretStorage). Use `"$LAUNCH"` instead; default launch passes `--use-inmemory-secretstorage` and disables `vscode.github-authentication` / `vscode.microsoft-authentication`.
