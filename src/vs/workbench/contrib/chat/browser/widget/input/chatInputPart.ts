@@ -142,6 +142,7 @@ import { ChatSelectedTools } from './chatSelectedTools.js';
 import { DelegationSessionPickerActionItem } from './delegationSessionPickerActionItem.js';
 import { ModelPickerActionItem, IModelPickerDelegate } from './modelPicker/modelPickerActionItem.js';
 import { IModePickerDelegate, isModeConsideredBuiltIn, ModePickerActionItem } from './modePickerActionItem.js';
+import { isModeAllowedByVisibleIds, resolveFallbackModeId } from './modePickerModeFilter.js';
 import { IPermissionPickerDelegate, PermissionPickerActionItem } from './permissionPickerActionItem.js';
 import { SessionTypePickerActionItem } from './sessionTargetPickerActionItem.js';
 import { WorkspacePickerActionItem } from './workspacePickerActionItem.js';
@@ -1327,6 +1328,8 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 				const sessionResource = this._widget?.viewModel?.model.sessionResource;
 				return (sessionResource && this.chatSessionsService.getCustomAgentTargetForSessionType(getChatSessionType(sessionResource))) ?? Target.Undefined;
 			},
+			visibleModeIds: () => this.agentService.getDefaultAgent(this.location, this.currentModeKind)?.metadata.visibleModeIds,
+			defaultAgentId: () => this.agentService.getDefaultAgent(this.location, this.currentModeKind)?.id,
 		};
 	}
 
@@ -2302,6 +2305,14 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		const currentMode = this._currentModeObservable.get();
 		const validMode = this._currentChatModesObservable.get().findModeById(currentMode.id);
 		const isAgentModeEnabled = this.configurationService.getValue<boolean>(ChatConfiguration.AgentEnabled);
+		const defaultAgent = this.agentService.getDefaultAgent(this.location, this.currentModeKind);
+		const visibleModeIds = defaultAgent?.metadata.visibleModeIds;
+
+		if (visibleModeIds?.length && !isModeAllowedByVisibleIds(currentMode, visibleModeIds, currentMode.id, defaultAgent?.id)) {
+			this.setChatMode(resolveFallbackModeId(visibleModeIds), false);
+			return;
+		}
+
 		if (!validMode) {
 			this.setChatMode(isAgentModeEnabled ? ChatModeKind.Agent : ChatModeKind.Ask);
 			return;

@@ -10,6 +10,10 @@ import { ExtensionIdentifier } from '../../../../../../platform/extensions/commo
 import { MockContextKeyService } from '../../../../../../platform/keybinding/test/common/mockKeybindingService.js';
 import { ChatAgentService, IChatAgentData, IChatAgentImplementation } from '../../../common/participants/chatAgents.js';
 import { TestConfigurationService } from '../../../../../../platform/configuration/test/common/testConfigurationService.js';
+import { ChatAgentLocation, ChatModeKind } from '../../../common/constants.js';
+import { CORE_AGENT_HELLO_AGENT_ID } from '../../../../coreAgent/common/coreAgentConstants.js';
+import { CORE_AGENT_CONFIG_KEY } from '../../../../../services/chat/common/coreAgentMode.js';
+import { nullExtensionDescription } from '../../../../../services/extensions/common/extensions.js';
 
 const testAgentId = 'testAgent';
 const testAgentData: IChatAgentData = {
@@ -109,5 +113,36 @@ suite('ChatAgents', function () {
 
 			assert.throws(() => chatAgentService.registerAgentImplementation(testAgentId, agentImpl));
 		});
+	});
+
+	test('getDefaultAgent prefers activated Core Agent when product enabled', () => {
+		const config = new TestConfigurationService({ [CORE_AGENT_CONFIG_KEY]: true });
+		const service = store.add(new ChatAgentService(contextKeyService, config));
+		const agentImpl: IChatAgentImplementation = { invoke: async () => ({}) };
+
+		store.add(service.registerAgent('github.copilot', {
+			...testAgentData,
+			id: 'github.copilot',
+			isDefault: true,
+			locations: [ChatAgentLocation.Chat],
+			modes: [ChatModeKind.Ask, ChatModeKind.Agent],
+		}));
+		store.add(service.registerAgentImplementation('github.copilot', agentImpl));
+
+		store.add(service.registerAgent(CORE_AGENT_HELLO_AGENT_ID, {
+			...testAgentData,
+			id: CORE_AGENT_HELLO_AGENT_ID,
+			isDefault: true,
+			isCore: true,
+			locations: [ChatAgentLocation.Chat],
+			modes: [ChatModeKind.Agent],
+			metadata: { visibleModeIds: [ChatModeKind.Agent, 'plan'] },
+			extensionId: nullExtensionDescription.identifier,
+		}));
+		store.add(service.registerAgentImplementation(CORE_AGENT_HELLO_AGENT_ID, agentImpl));
+
+		const defaultInAskMode = service.getDefaultAgent(ChatAgentLocation.Chat, ChatModeKind.Ask);
+		assert.strictEqual(defaultInAskMode?.id, CORE_AGENT_HELLO_AGENT_ID);
+		assert.deepStrictEqual(defaultInAskMode?.metadata.visibleModeIds, [ChatModeKind.Agent, 'plan']);
 	});
 });

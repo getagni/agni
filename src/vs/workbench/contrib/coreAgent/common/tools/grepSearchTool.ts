@@ -42,14 +42,14 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	id: CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	toolReferenceName: 'grep_search',
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
-	modelDescription: 'Search workspace text. REQUIRED: non-empty "query" string. Example call: grep_search({"query":"authentication"})',
+	modelDescription: 'Search file contents by regex or plain text. Use instead of running grep/rg in terminal. REQUIRED: non-empty "query". Example: grep_search({"query":"authentication"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['query'],
 		properties: {
-			query: { type: 'string', description: 'Text or regex pattern to search for.' },
+			query: { type: 'string', description: 'Text or regex pattern to search for. Always required — never call with {}.' },
 			isRegexp: { type: 'boolean', description: 'Whether the query is a regular expression.' },
 		},
 	},

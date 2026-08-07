@@ -23,12 +23,30 @@ export CUSTOM_LLM_URL='https://your-endpoint/v1/chat/completions'
 export CUSTOM_LLM_TOKEN='your-token'
 ```
 
+## Modes
+
+Core Agent exposes two chat modes in the mode picker:
+
+| Mode | Tools | Purpose |
+|------|-------|---------|
+| **Agent** | read, grep, list_dir, replace_string, terminal, todo, ask_questions | Questions, edits, and autonomous coding tasks |
+| **Plan** | read, grep, list_dir, review_plan, ask_questions | Research-only planning — no edits or terminal |
+
+Legacy Ask/Edit builtin modes route to the Agent harness for backward compatibility.
+
+### Plan → Build handoff
+
+1. Switch to **Plan** mode and ask for an implementation plan.
+2. Review the markdown plan in chat.
+3. Send `build` (or `build plan` / `implement the plan`) to switch to Agent mode with the plan injected as context.
+
 ## Manual hello-world
 
 1. Open the **Chat** view.
-2. Select **Ask** mode.
-3. Confirm the model picker shows **Core Agent** / `core-agent` vendor.
-4. Send `hello` and verify a streamed (or single-chunk) model reply appears.
+2. Confirm the mode picker shows **Agent** and **Plan**.
+3. Select **Agent** mode.
+4. Confirm the model picker shows **Core Agent** / `core-agent` vendor.
+5. Send `hello` and verify a streamed (or single-chunk) model reply appears.
 
 ## Troubleshooting
 
@@ -36,10 +54,13 @@ export CUSTOM_LLM_TOKEN='your-token'
 - **Sign-in / setup UI**: with `chat.coreAgent.enabled` true, Copilot setup is skipped; if you still see a welcome overlay, reload the window after setting env vars.
 - **HTTP errors**: verify URL and token; non-streaming fallback runs automatically if streaming fails.
 - **Copilot extension still wins**: disable or do not launch `GitHub.copilot-chat`; extension default agents take precedence over core agents when Copilot is active.
+- **Mode picker still shows Ask/Edit**: Reload after enabling Core Agent and recompiling. The picker reads `metadata.visibleModeIds` from the **default** chat agent; Core Agent must win over Copilot (`getDefaultAgent` prefers Core Agent when `chat.coreAgent.enabled` is true). If you still see Ask/Edit/Agent, confirm `"chat.coreAgent.enabled": true` and check the log for `[CoreAgent] Default chat agent registered`.
 
 ## Architecture entry points
 
 - Mode gate: `src/vs/workbench/services/chat/common/coreAgentMode.ts`
 - Contribution: `src/vs/workbench/contrib/coreAgent/electron-browser/coreAgent.contribution.ts`
 - LM provider: `src/vs/workbench/contrib/coreAgent/electron-browser/coreAgentLmProvider.ts`
-- Ask agent: `src/vs/workbench/contrib/coreAgent/browser/coreHelloAgent.ts`
+- Harness + prompts: `src/vs/workbench/contrib/coreAgent/common/harness/`
+- Plan custom mode: `src/vs/workbench/contrib/coreAgent/common/coreAgentCustomModes.ts`
+- Mode picker filter: `src/vs/workbench/contrib/chat/browser/widget/input/modePickerModeFilter.ts`

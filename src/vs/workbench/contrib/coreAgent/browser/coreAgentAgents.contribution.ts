@@ -8,6 +8,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { localize } from '../../../../nls.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import {
 	CORE_AGENT_CONFIG_KEY,
@@ -16,6 +17,7 @@ import {
 } from '../../../services/chat/common/coreAgentMode.js';
 import { IChatAgentService } from '../../chat/common/participants/chatAgents.js';
 import { CORE_AGENT_HELLO_AGENT_ID } from '../common/coreAgentConstants.js';
+import { clearCoreAgentCustomModes, createCoreAgentPlanCustomMode, registerCoreAgentCustomMode } from '../common/coreAgentCustomModes.js';
 import { CoreAgent, createCoreHelloAgentData } from './coreAgent.js';
 import { registerCoreAgentToolsContribution } from './coreAgentTools.contribution.js';
 
@@ -54,6 +56,7 @@ export class CoreAgentAgentsContribution extends Disposable implements IWorkbenc
 		const productEnabled = isCoreAgentProductEnabled(this._configurationService);
 		this._enabledContext.set(productEnabled);
 		this._registrations.clear();
+		clearCoreAgentCustomModes();
 
 		if (!productEnabled) {
 			return;
@@ -63,6 +66,7 @@ export class CoreAgentAgentsContribution extends Disposable implements IWorkbenc
 		this._registrations.add(this._chatAgentService.registerAgent(agentData.id, agentData));
 		const agentImpl = this._registrations.add(this._instantiationService.createInstance(CoreAgent));
 		this._registrations.add(this._chatAgentService.registerAgentImplementation(agentData.id, agentImpl));
+		this._registrations.add(registerCoreAgentCustomMode(createCoreAgentPlanCustomMode(localize)));
 
 		this._logService.info(`[CoreAgent] Default chat agent registered (${CORE_AGENT_HELLO_AGENT_ID}).`);
 	}

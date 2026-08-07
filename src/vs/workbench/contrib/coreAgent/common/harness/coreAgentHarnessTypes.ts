@@ -16,8 +16,6 @@ export const DEFAULT_CORE_AGENT_HARNESS_OPTIONS: Required<ICoreAgentHarnessRunOp
 };
 
 export enum CoreAgentHarnessMode {
-	Ask = 'ask',
 	Agent = 'agent',
-	Edit = 'edit',
 	Plan = 'plan',
 }
