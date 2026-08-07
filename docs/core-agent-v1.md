@@ -48,6 +48,17 @@ Legacy Ask/Edit builtin modes route to the Agent harness for backward compatibil
 4. Confirm the model picker shows **Core Agent** / `core-agent` vendor.
 5. Send `hello` and verify a streamed (or single-chunk) model reply appears.
 
+## Automated testing
+
+For agent-driven feature verification without Copilot auth:
+
+1. Export `CUSTOM_LLM_*` (see `.env.local.example`).
+2. Run `npm run smoke:core-agent` — confirms launch + chat + model reply.
+3. Use `"$LAUNCH"` (no flags) for custom `@playwright/cli` scenarios.
+4. Run `npm run test:launch-skill` before changing launch scripts.
+
+See `docs/superpowers/plans/2026-08-07-launch-feature-testing-pipeline.md` for the full pipeline plan.
+
 ## Troubleshooting
 
 - **Enter does nothing in the input**: usually the chat was blocking send because no model was registered (missing env vars). With `chat.coreAgent.enabled`, the Core Agent model appears even before credentials are set; export `CUSTOM_LLM_*` before launch for actual replies.
