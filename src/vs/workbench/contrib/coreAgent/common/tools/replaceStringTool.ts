@@ -34,16 +34,16 @@ export const CoreAgentReplaceStringToolData: IToolData = {
 	id: CORE_AGENT_REPLACE_STRING_TOOL_ID,
 	toolReferenceName: 'replace_string_in_file',
 	displayName: localize('coreAgent.replaceString.displayName', 'Replace String'),
-	modelDescription: 'Replace unique text in a file. REQUIRED: filePath, oldString, newString. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
+	modelDescription: 'Replace unique text in a file. Use for surgical edits when oldString is unique. REQUIRED: filePath, oldString, newString. Read the file first. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['filePath', 'oldString', 'newString'],
 		properties: {
-			filePath: { type: 'string', description: 'Absolute or workspace-relative path to the file.' },
-			oldString: { type: 'string', description: 'Exact text to replace.' },
-			newString: { type: 'string', description: 'Replacement text.' },
+			filePath: { type: 'string', description: 'Absolute or workspace-relative path to the file. Always required.' },
+			oldString: { type: 'string', description: 'Exact text to replace. Must match exactly once in the file.' },
+			newString: { type: 'string', description: 'Replacement text. Use empty string to delete the matched text.' },
 		},
 	},
 };

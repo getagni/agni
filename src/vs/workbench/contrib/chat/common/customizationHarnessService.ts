@@ -21,6 +21,7 @@ import { CustomAgent } from './promptSyntax/service/promptsServiceImpl.js';
 import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
 import { getCanonicalPluginCommandId } from './plugins/agentPluginService.js';
 import { getChatSessionType, LocalChatSessionUri } from './model/chatUri.js';
+import { getCoreAgentCustomModes, onDidChangeCoreAgentCustomModes } from '../../coreAgent/common/coreAgentCustomModes.js';
 
 
 export const ICustomizationHarnessService = createDecorator<ICustomizationHarnessService>('customizationHarnessService');
@@ -486,6 +487,9 @@ export class CustomizationHarnessServiceBase implements ICustomizationHarnessSer
 				this._providerListeners.push(provider.onDidChange(() => this._onDidChangeCustomAgents.fire({ sessionType: harness.id })));
 			}
 		}
+		this._providerListeners.push(onDidChangeCoreAgentCustomModes(() => {
+			this._onDidChangeCustomAgents.fire({ sessionType: SessionType.Local });
+		}));
 	}
 
 	dispose(): void {
@@ -570,17 +574,17 @@ export class CustomizationHarnessServiceBase implements ICustomizationHarnessSer
 		const harness = this.findHarnessById(sessionType);
 		if (!harness || !harness.itemProvider) {
 			const allAgents = await this.promptsService.getCustomAgents(token);
-			return allAgents.filter(agent => matchesSessionType(agent.sessionTypes, sessionType));
+			return this.mergeCoreAgentCustomModes(allAgents.filter(agent => matchesSessionType(agent.sessionTypes, sessionType)));
 		}
 
 		if (harness.itemProvider.provideCustomAgents) {
-			return harness.itemProvider.provideCustomAgents(sessionResource, token);
+			return this.mergeCoreAgentCustomModes(await harness.itemProvider.provideCustomAgents(sessionResource, token));
 		}
 
 
 		const items = await harness.itemProvider.provideChatSessionCustomizations(sessionResource, token);
 		if (!items || token.isCancellationRequested) {
-			return [];
+			return this.mergeCoreAgentCustomModes([]);
 		}
 
 		const getSource = (item: ICustomizationItem): IAgentSource => {
@@ -610,7 +614,15 @@ export class CustomizationHarnessServiceBase implements ICustomizationHarnessSer
 				result.push(CustomAgent.fromParsedPromptFile(promptFile, extra));
 			}
 		}
-		return result;
+		return this.mergeCoreAgentCustomModes(result);
+	}
+
+	private mergeCoreAgentCustomModes(agents: readonly ICustomAgent[]): readonly ICustomAgent[] {
+		const coreAgentModes = getCoreAgentCustomModes();
+		if (!coreAgentModes.length) {
+			return agents;
+		}
+		return [...agents, ...coreAgentModes];
 	}
 
 	public async resolvePromptSlashCommand(name: string, sessionResource: URI, token: CancellationToken): Promise<IResolvedChatPromptSlashCommand | undefined> {

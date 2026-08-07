@@ -11,6 +11,14 @@ export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
 export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
 
+/** OpenAI function names exposed to the model (must match IToolData.toolReferenceName). */
+export const CORE_AGENT_TOOL_OPENAI_NAMES = {
+	readFile: 'read_file',
+	grepSearch: 'grep_search',
+	listDir: 'list_dir',
+	replaceString: 'replace_string_in_file',
+} as const;
+
 export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 25;
 export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
 

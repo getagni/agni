@@ -79,14 +79,15 @@ export class CoreAgentHarness {
 		const failureTracker = new CoreAgentRepeatedToolFailureTracker(maxRepeatedToolFailures);
 		const availableTools = resolveCoreAgentTools(mode, this._languageModelToolsService.getTools(this._languageModelsService.lookupLanguageModel(modelId)));
 		const openAiTools = toOpenAiToolDefinitions(availableTools);
-		if (openAiTools.length === 0 && mode !== CoreAgentHarnessMode.Ask) {
+		if (openAiTools.length === 0 && mode === CoreAgentHarnessMode.Agent) {
 			this._logService.warn(`[CoreAgent] No tools resolved for mode ${mode}; model will not receive tool schemas.`);
 		}
 
+		const systemPrompt = buildCoreAgentSystemPrompt(mode, this._workspaceContextService, request.workingDirectory, planContext);
 		const messages: IChatMessage[] = [
 			{
 				role: ChatMessageRole.System,
-				content: [{ type: 'text', value: buildCoreAgentSystemPrompt(mode, this._workspaceContextService, request.workingDirectory, planContext) }],
+				content: [{ type: 'text', value: systemPrompt }],
 			},
 			...buildCoreAgentHistoryMessages(history),
 			{
@@ -101,6 +102,7 @@ export class CoreAgentHarness {
 
 		if (debug) {
 			this._logService.info(`[CoreAgent][harness] start mode=${mode} tools=${summarizeOpenAiToolDefinitionsForLog(openAiTools)} maxIterations=${maxIterations}`);
+			this._logService.info(`[CoreAgent][harness] system prompt:\n${systemPrompt}`);
 		}
 
 		for (let iteration = 0; iteration < maxIterations; iteration++) {

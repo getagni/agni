@@ -21,7 +21,7 @@ import {
 import { getToolOpenAiName } from '../openAiChatCompletions.js';
 import { CoreAgentHarnessMode } from './coreAgentHarnessTypes.js';
 
-const AGENT_TOOL_IDS: readonly string[] = [
+const CORE_AGENT_EXECUTION_TOOL_IDS: readonly string[] = [
 	CORE_AGENT_READ_FILE_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
@@ -32,36 +32,21 @@ const AGENT_TOOL_IDS: readonly string[] = [
 	ManageTodoListToolToolId,
 ];
 
-const ASK_TOOL_IDS: readonly string[] = [
-	CORE_AGENT_READ_FILE_TOOL_ID,
-	CORE_AGENT_GREP_SEARCH_TOOL_ID,
-	CORE_AGENT_LIST_DIR_TOOL_ID,
-];
-
-const EDIT_TOOL_IDS: readonly string[] = [
-	CORE_AGENT_READ_FILE_TOOL_ID,
-	CORE_AGENT_GREP_SEARCH_TOOL_ID,
-	CORE_AGENT_LIST_DIR_TOOL_ID,
-	CORE_AGENT_REPLACE_STRING_TOOL_ID,
-];
-
 const PLAN_TOOL_IDS: readonly string[] = [
-	...ASK_TOOL_IDS,
+	CORE_AGENT_READ_FILE_TOOL_ID,
+	CORE_AGENT_GREP_SEARCH_TOOL_ID,
+	CORE_AGENT_LIST_DIR_TOOL_ID,
 	ReviewPlanToolId,
 	AskQuestionsToolId,
 ];
 
 export function getCoreAgentToolIdsForMode(mode: CoreAgentHarnessMode): readonly string[] {
 	switch (mode) {
-		case CoreAgentHarnessMode.Ask:
-			return ASK_TOOL_IDS;
-		case CoreAgentHarnessMode.Edit:
-			return EDIT_TOOL_IDS;
 		case CoreAgentHarnessMode.Plan:
 			return PLAN_TOOL_IDS;
 		case CoreAgentHarnessMode.Agent:
 		default:
-			return AGENT_TOOL_IDS;
+			return CORE_AGENT_EXECUTION_TOOL_IDS;
 	}
 }
 

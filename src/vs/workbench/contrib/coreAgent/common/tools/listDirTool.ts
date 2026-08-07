@@ -30,14 +30,14 @@ export const CoreAgentListDirToolData: IToolData = {
 	id: CORE_AGENT_LIST_DIR_TOOL_ID,
 	toolReferenceName: 'list_dir',
 	displayName: localize('coreAgent.listDir.displayName', 'List Directory'),
-	modelDescription: 'List directory contents. REQUIRED: "path". Example: list_dir({"path":"."})',
+	modelDescription: 'List directory contents. Use instead of ls/find in terminal. REQUIRED: "path". Example: list_dir({"path":"."})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
 		required: ['path'],
 		properties: {
-			path: { type: 'string', description: 'Absolute or workspace-relative directory path.' },
+			path: { type: 'string', description: 'Absolute or workspace-relative directory path. Always required — never call with {}.' },
 		},
 	},
 };

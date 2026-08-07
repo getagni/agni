@@ -23,6 +23,7 @@ import { createDecorator } from '../../../../../platform/instantiation/common/in
 import { ChatContextKeys } from '../actions/chatContextKeys.js';
 import { IChatAgentEditedFileEvent, IChatProgressHistoryResponseContent, IChatRequestModeInstructions, IChatRequestVariableData, ISerializableChatAgentData } from '../model/chatModel.js';
 import { CORE_AGENT_HELLO_AGENT_ID } from '../../../coreAgent/common/coreAgentConstants.js';
+import { isCoreAgentProductEnabled } from '../../../../services/chat/common/coreAgentMode.js';
 import { ChatRequestHooks } from '../promptSyntax/hookSchema.js';
 import { IRawChatCommandContribution } from './chatParticipantContribTypes.js';
 import { IChatFollowup, IChatLocationData, IChatProgress, IChatResponseErrorDetails, IChatTaskDto } from '../chatService/chatService.js';
@@ -136,6 +137,8 @@ export interface IChatAgentMetadata {
 	followupPlaceholder?: string;
 	isSticky?: boolean;
 	additionalWelcomeMessage?: string | IMarkdownString;
+	/** When set on the default chat agent, limits which modes appear in the mode picker. */
+	visibleModeIds?: readonly string[];
 }
 
 export type UserSelectedTools = Record<string, boolean>;
@@ -447,6 +450,14 @@ export class ChatAgentService extends Disposable implements IChatAgentService {
 	}
 
 	getDefaultAgent(location: ChatAgentLocation, mode: ChatModeKind = ChatModeKind.Ask): IChatAgent | undefined {
+		if (isCoreAgentProductEnabled(this.configurationService)) {
+			const coreAgent = this.getActivatedAgents().find(a =>
+				a.id === CORE_AGENT_HELLO_AGENT_ID && !!a.isDefault && a.locations.includes(location));
+			if (coreAgent) {
+				return coreAgent;
+			}
+		}
+
 		const pick = (modeFilter: ChatModeKind | undefined) => this._preferExtensionAgent(this.getActivatedAgents().filter(a => {
 			if (modeFilter && !a.modes.includes(modeFilter)) {
 				return false;

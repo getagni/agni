@@ -35,7 +35,7 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read file contents. REQUIRED: "filePath". Example: read_file({"filePath":"src/foo.ts"})',
+	modelDescription: 'Read file contents with optional line range. Use instead of cat/head/tail. REQUIRED: "filePath". Example: read_file({"filePath":"src/foo.ts"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {

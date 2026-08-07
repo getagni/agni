@@ -33,6 +33,7 @@ import { Target } from '../../../common/promptSyntax/promptTypes.js';
 import { getOpenChatActionIdForMode } from '../../actions/chatActions.js';
 import { IToggleChatModeArgs, ToggleAgentModeActionId } from '../../actions/chatExecuteActions.js';
 import { ChatInputPickerActionViewItem, IChatInputPickerOptions } from './chatInputPickerActionItem.js';
+import { filterBuiltinModesForVisibleIds, filterCustomModesForVisibleIds } from './modePickerModeFilter.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { IWorkbenchAssignmentService } from '../../../../../services/assignment/common/assignmentService.js';
 
@@ -47,6 +48,9 @@ export interface IModePickerDelegate {
 	 * Custom agents without a target are always shown in all session types. If no agents match the target, shows a default "Agent" option.
 	 */
 	readonly customAgentTarget?: () => Target;
+	/** Limits visible modes when the default chat agent declares {@link IChatAgentMetadata.visibleModeIds}. */
+	readonly visibleModeIds?: () => readonly string[] | undefined;
+	readonly defaultAgentId?: () => string | undefined;
 }
 
 // TODO: there should be an icon contributed for built-in modes
@@ -206,17 +210,38 @@ export class ModePickerActionItem extends ChatInputPickerActionViewItem {
 			getActions: () => {
 				const modes = delegate.currentChatModes.get();
 				const currentMode = delegate.currentMode.get();
-				const agentMode = modes.builtin.find(mode => mode.id === ChatMode.Agent.id);
+				const visibleModeIds = delegate.visibleModeIds?.();
+				const defaultAgentId = delegate.defaultAgentId?.();
 
-				const otherBuiltinModes = modes.builtin.filter(mode => {
+				let agentMode = modes.builtin.find(mode => mode.id === ChatMode.Agent.id);
+				let otherBuiltinModes = modes.builtin.filter(mode => {
 					return mode.id !== ChatMode.Agent.id && shouldShowBuiltInMode(mode, assignments.get(), agentModeDisabledViaPolicy);
 				});
-				const filteredCustomModes = modes.custom.filter(mode => {
+				let filteredCustomModes = modes.custom.filter(mode => {
 					if (isModeConsideredBuiltIn(mode, this._productService)) {
 						return shouldShowBuiltInMode(mode, assignments.get(), agentModeDisabledViaPolicy);
 					}
 					return true;
 				});
+
+				if (visibleModeIds?.length) {
+					const allowedBuiltinIds = new Set(
+						filterBuiltinModesForVisibleIds(
+							modes.builtin,
+							visibleModeIds,
+							currentMode.id,
+						).map(mode => mode.id),
+					);
+					agentMode = agentMode && allowedBuiltinIds.has(agentMode.id) ? agentMode : undefined;
+					otherBuiltinModes = otherBuiltinModes.filter(mode => allowedBuiltinIds.has(mode.id));
+					filteredCustomModes = filterCustomModesForVisibleIds(
+						filteredCustomModes,
+						visibleModeIds,
+						currentMode.id,
+						defaultAgentId,
+					);
+				}
+
 				// Filter out 'implement' mode from the dropdown - it's available for handoffs but not user-selectable
 				const customModes = groupBy(
 					filteredCustomModes,
@@ -232,13 +257,12 @@ export class ModePickerActionItem extends ChatInputPickerActionViewItem {
 				const customModeActions = customModes.custom?.map(mode => makeActionFromCustomMode(mode, currentMode)) ?? [];
 				customModeActions.sort((a, b) => a.label.localeCompare(b.label));
 
-				const orderedModes = coalesce([
+				return coalesce([
 					agentMode && makeAction(agentMode, currentMode),
 					...otherBuiltinModes.map(mode => mode && makeAction(mode, currentMode)),
 					...customBuiltinModeActions,
 					...customModeActions
 				]);
-				return orderedModes;
 			}
 		};
 
