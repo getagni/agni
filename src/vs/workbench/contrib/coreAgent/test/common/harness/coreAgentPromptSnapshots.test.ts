@@ -28,6 +28,7 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.ok(prompt.indexOf('Workspace folders') > idx);
 		assert.match(prompt, /# Safety/);
 		assert.match(prompt, /# Using tools/);
+		assert.match(prompt, /# Bias to action/);
 	});
 
 	test('plan prompt includes plan structure guidance', () => {
