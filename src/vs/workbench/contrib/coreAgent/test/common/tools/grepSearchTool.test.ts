@@ -34,16 +34,36 @@ suite('CoreAgent grepSearchTool', () => {
 	});
 
 	suite('parseGrepSearchParams', () => {
-		test('accepts query', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo' }), { ok: true, query: 'foo', isRegexp: false });
+		test('defaults to regex search', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo' }), { ok: true, query: 'foo', isRegexp: true });
 		});
 
 		test('accepts nested input.query', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ input: { query: 'nested' } }), { ok: true, query: 'nested', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams({ input: { query: 'nested' } }), { ok: true, query: 'nested', isRegexp: true });
 		});
 
 		test('parses JSON string parameters', () => {
-			assert.deepStrictEqual(parseGrepSearchParams('{"query":"abc"}'), { ok: true, query: 'abc', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams('{"query":"abc"}'), { ok: true, query: 'abc', isRegexp: true });
+		});
+
+		test('opts out of regex with isRegexp false', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.bar', isRegexp: false }), { ok: true, query: 'foo.bar', isRegexp: false });
+		});
+
+		test('accepts isRegExp alias for literal search', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', isRegExp: false }), { ok: true, query: 'foo', isRegexp: false });
+		});
+
+		test('accepts regex alias for literal search', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regex: false }), { ok: true, query: 'foo', isRegexp: false });
+		});
+
+		test('accepts regexp alias for literal search', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regexp: false }), { ok: true, query: 'foo', isRegexp: false });
+		});
+
+		test('keeps regex when explicitly enabled', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.*', isRegexp: true }), { ok: true, query: 'foo.*', isRegexp: true });
 		});
 
 		test('rejects empty parameters', () => {
@@ -116,10 +136,12 @@ suite('CoreAgent grepSearchTool', () => {
 			assert.match(getTextContent(result), /query/i);
 		});
 
-		test('searches with validated query', async () => {
+		test('searches with validated query as regex by default', async () => {
 			let capturedPattern: string | undefined;
+			let capturedIsRegExp: boolean | undefined;
 			const tool = createTool(query => {
 				capturedPattern = query.contentPattern?.pattern;
+				capturedIsRegExp = query.contentPattern?.isRegExp;
 				return createSearchComplete(['found it']);
 			});
 			const result = await tool.invoke({
@@ -128,7 +150,22 @@ suite('CoreAgent grepSearchTool', () => {
 				parameters: { query: 'needle' },
 			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
 			assert.strictEqual(capturedPattern, 'needle');
+			assert.strictEqual(capturedIsRegExp, true);
 			assert.match(getTextContent(result), /found it/);
+		});
+
+		test('searches literally when isRegexp is false', async () => {
+			let capturedIsRegExp: boolean | undefined;
+			const tool = createTool(query => {
+				capturedIsRegExp = query.contentPattern?.isRegExp;
+				return createSearchComplete(['found it']);
+			});
+			await tool.invoke({
+				callId: '1',
+				toolId: 'coreAgent_grepSearch',
+				parameters: { query: 'foo.bar', isRegexp: false },
+			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
+			assert.strictEqual(capturedIsRegExp, false);
 		});
 
 		test('returns search service errors as tool results', async () => {
