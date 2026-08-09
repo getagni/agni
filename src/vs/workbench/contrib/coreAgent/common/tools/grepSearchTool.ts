@@ -42,7 +42,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	id: CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	toolReferenceName: 'grep_search',
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
-	modelDescription: 'Search file contents by regex or plain text. Use instead of running grep/rg in terminal. REQUIRED: non-empty "query". Example: grep_search({"query":"authentication"})',
+	modelDescription: 'Search file contents by regex (default) or plain text. Use instead of running grep/rg in terminal. REQUIRED: non-empty "query". Example: grep_search({"query":"authentication"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -50,7 +50,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 		required: ['query'],
 		properties: {
 			query: { type: 'string', description: 'Text or regex pattern to search for. Always required — never call with {}.' },
-			isRegexp: { type: 'boolean', description: 'Whether the query is a regular expression.' },
+			isRegexp: { type: 'boolean', description: 'Set to false for literal text search. Defaults to true (regex).' },
 		},
 	},
 };
@@ -68,16 +68,18 @@ export function parseGrepSearchParams(parameters: unknown): ParsedGrepSearchPara
 			error: formatMissingParameterError(
 				'grep_search',
 				'query',
-				'grep_search({ "query": "search term", "isRegexp": false })',
+				'grep_search({ "query": "search term", "isRegexp": true })',
 				'grep_search({ "query": "hiking" })',
 			),
 		};
 	}
 
-	const isRegexp = params.isRegexp === true
-		|| params.isRegExp === true
-		|| params.regex === true
-		|| params.regexp === true;
+	const isRegexp = params.isRegexp === false
+		|| params.isRegExp === false
+		|| params.regex === false
+		|| params.regexp === false
+		? false
+		: true;
 
 	return { ok: true, query, isRegexp };
 }
