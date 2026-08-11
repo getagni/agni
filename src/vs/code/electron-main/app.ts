@@ -145,6 +145,8 @@ import { IWebContentExtractorService } from '../../platform/webContentExtractor/
 import { NativeWebContentExtractorService } from '../../platform/webContentExtractor/electron-main/webContentExtractorService.js';
 import { AgentNetworkFilterService, IAgentNetworkFilterService } from '../../platform/networkFilter/common/networkFilterService.js';
 import { ITerminalSandboxService, NullTerminalSandboxService } from '../../platform/sandbox/common/terminalSandboxService.js';
+import { CORE_AGENT_RUN_SHELL_CHANNEL_NAME, CoreAgentRunShellChannel } from '../../platform/coreAgent/common/coreAgentRunShellIpc.js';
+import { CoreAgentRunShellExecutor } from '../../platform/coreAgent/node/coreAgentRunShellExecutor.js';
 import ErrorTelemetry from '../../platform/telemetry/electron-main/errorTelemetry.js';
 
 type OSProxyConfigEvent = {
@@ -1428,6 +1430,9 @@ export class CodeApplication extends Disposable {
 		// Sandbox Helper
 		const sandboxHelperChannel = ProxyChannel.fromService(accessor.get(ISandboxHelperMainService), disposables);
 		mainProcessElectronServer.registerChannel('sandboxHelper', sandboxHelperChannel);
+
+		// Core Agent run shell
+		mainProcessElectronServer.registerChannel(CORE_AGENT_RUN_SHELL_CHANNEL_NAME, new CoreAgentRunShellChannel(new CoreAgentRunShellExecutor()));
 
 		// MCP
 		const mcpDiscoveryChannel = ProxyChannel.fromService(accessor.get(INativeMcpDiscoveryHelperService), disposables);

@@ -11,6 +11,7 @@ import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData } from '../common/
 import { CoreAgentListDirTool, CoreAgentListDirToolData } from '../common/tools/listDirTool.js';
 import { CoreAgentReadFileTool, CoreAgentReadFileToolData } from '../common/tools/readFileTool.js';
 import { CoreAgentReplaceStringTool, CoreAgentReplaceStringToolData } from '../common/tools/replaceStringTool.js';
+import { CoreAgentRunShellTool, CoreAgentRunShellToolData } from '../common/tools/runShellTool.js';
 
 export class CoreAgentToolsContribution extends Disposable implements IWorkbenchContribution {
 
@@ -35,6 +36,9 @@ export class CoreAgentToolsContribution extends Disposable implements IWorkbench
 
 		const replaceStringTool = instantiationService.createInstance(CoreAgentReplaceStringTool);
 		this._register(toolsService.registerTool(CoreAgentReplaceStringToolData, replaceStringTool));
+
+		const runShellTool = instantiationService.createInstance(CoreAgentRunShellTool);
+		this._register(toolsService.registerTool(CoreAgentRunShellToolData, runShellTool));
 	}
 }
 

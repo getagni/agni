@@ -10,6 +10,7 @@ export const CORE_AGENT_READ_FILE_TOOL_ID = 'coreAgent_readFile';
 export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
 export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
+export const CORE_AGENT_RUN_SHELL_TOOL_ID = 'coreAgent_runShell';
 
 /** OpenAI function names exposed to the model (must match IToolData.toolReferenceName). */
 export const CORE_AGENT_TOOL_OPENAI_NAMES = {
@@ -17,9 +18,17 @@ export const CORE_AGENT_TOOL_OPENAI_NAMES = {
 	grepSearch: 'grep_search',
 	listDir: 'list_dir',
 	replaceString: 'replace_string_in_file',
+	runShell: 'run_shell',
 } as const;
 
-export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 25;
+/** Maximum shell output (stdout + stderr) returned to the model in one tool call. */
+export const CORE_AGENT_SHELL_MAX_OUTPUT_BYTES = 80_000;
+/** Default shell command timeout in milliseconds. */
+export const CORE_AGENT_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
+/** Maximum allowed shell command timeout in milliseconds. */
+export const CORE_AGENT_SHELL_MAX_TIMEOUT_MS = 600_000;
+
+export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 100;
 export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
 
 /** Maximum grep match lines returned to the model in one tool call. */

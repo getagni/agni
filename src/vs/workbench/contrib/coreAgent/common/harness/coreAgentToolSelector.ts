@@ -11,12 +11,12 @@ import { isToolResultInputOutputDetails, IToolData, IToolResultTextPart, stringi
 import { AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTools/manageTodoListTool.js';
 import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { TerminalToolId } from '../../../chat/common/tools/terminalToolIds.js';
 import {
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_READ_FILE_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
+	CORE_AGENT_RUN_SHELL_TOOL_ID,
 } from '../coreAgentConstants.js';
 import { getToolOpenAiName } from '../openAiChatCompletions.js';
 import { CoreAgentHarnessMode } from './coreAgentHarnessTypes.js';
@@ -26,8 +26,7 @@ const CORE_AGENT_EXECUTION_TOOL_IDS: readonly string[] = [
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
-	TerminalToolId.RunInTerminal,
-	TerminalToolId.GetTerminalOutput,
+	CORE_AGENT_RUN_SHELL_TOOL_ID,
 	AskQuestionsToolId,
 	ManageTodoListToolToolId,
 ];
@@ -121,6 +120,7 @@ function toolIdToReferenceName(toolId: string): string | undefined {
 		case CORE_AGENT_GREP_SEARCH_TOOL_ID: return 'grep_search';
 		case CORE_AGENT_LIST_DIR_TOOL_ID: return 'list_dir';
 		case CORE_AGENT_REPLACE_STRING_TOOL_ID: return 'replace_string_in_file';
+		case CORE_AGENT_RUN_SHELL_TOOL_ID: return 'run_shell';
 		default: return undefined;
 	}
 }

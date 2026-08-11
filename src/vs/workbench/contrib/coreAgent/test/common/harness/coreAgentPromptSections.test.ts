@@ -5,6 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
+import { buildAvoidDestructiveActionsSection } from '../../../common/harness/prompts/sections/avoidDestructiveActions.js';
 import { buildSafetySection } from '../../../common/harness/prompts/sections/safety.js';
 import { buildToolUseSection } from '../../../common/harness/prompts/sections/toolUse.js';
 
@@ -15,7 +16,16 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(buildSafetySection(), /destructive|irreversible/i);
 	});
 
-	test('toolUse section prefers dedicated tools over terminal', () => {
-		assert.match(buildToolUseSection({ mode: 'agent' }), /read_file.*grep_search/s);
+	test('avoid destructive actions section covers shell and file risks', () => {
+		const section = buildAvoidDestructiveActionsSection();
+		assert.match(section, /# Avoid destructive actions/);
+		assert.match(section, /run_shell/);
+		assert.match(section, /chmod|delete|irreversible/i);
+	});
+
+	test('toolUse section prefers dedicated tools and run_shell for shell commands', () => {
+		const section = buildToolUseSection({ mode: 'agent' });
+		assert.match(section, /read_file.*grep_search/s);
+		assert.match(section, /run_shell/);
 	});
 });

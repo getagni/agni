@@ -10,14 +10,14 @@ export interface IToolUseSectionOptions {
 }
 
 export function buildToolUseSection(options: IToolUseSectionOptions): string {
-	const { readFile, grepSearch, listDir, replaceString } = CORE_AGENT_TOOL_OPENAI_NAMES;
+	const { readFile, grepSearch, listDir, replaceString, runShell } = CORE_AGENT_TOOL_OPENAI_NAMES;
 	const lines = [
 		'# Using tools',
 		`Use ${readFile} instead of cat/head/tail.`,
 		`Use ${grepSearch} instead of grep/rg in the terminal.`,
 		`Use ${listDir} instead of ls/find for directory listings.`,
 		`Use ${replaceString} for edits instead of sed/awk.`,
-		'Reserve terminal commands for operations that truly need a shell.',
+		`Use ${runShell} for one-off shell commands (tests, builds, git status). Each call runs in an isolated sandboxed subprocess.`,
 		'Call independent tools in parallel; call dependent tools sequentially.',
 		'Never call a tool with empty parameters {}.',
 		'Never say tool names to the user — describe actions in plain language.',

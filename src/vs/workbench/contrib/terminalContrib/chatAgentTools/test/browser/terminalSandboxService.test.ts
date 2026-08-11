@@ -1404,7 +1404,7 @@ suite('TerminalSandboxService - network domains', () => {
 			if (key === AgentSandboxSettingId.AgentSandboxEnabled) {
 				return {
 					value: undefined,
-					defaultValue: AgentSandboxEnabledValue.Off,
+					defaultValue: AgentSandboxEnabledValue.On,
 					userValue: undefined,
 					userLocalValue: undefined,
 					userRemoteValue: undefined,
@@ -1432,7 +1432,7 @@ suite('TerminalSandboxService - network domains', () => {
 
 		const sandboxService = store.add(instantiationService.createInstance(TerminalSandboxService));
 
-		strictEqual(await sandboxService.isEnabled(), false, 'Deprecated settings should not be used when only non-user scopes are set');
+		strictEqual(await sandboxService.isEnabled(), true, 'Sandbox should be enabled by default; deprecated workspace settings must not be the source');
 	});
 
 	test('should detect ssh style remotes as domains', async () => {

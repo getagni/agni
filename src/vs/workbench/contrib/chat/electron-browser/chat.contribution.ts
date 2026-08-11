@@ -38,6 +38,7 @@ import { AgentHostOpenSessionLinkOpenerContribution } from '../browser/agentSess
 import { AgentHostTerminalContribution } from '../browser/agentSessions/agentHost/agentHostTerminalContribution.js';
 import { AgentHostCopilotCliSettingsContribution } from '../browser/agentSessions/agentHost/agentHostCopilotCliSettingsContribution.js';
 import { registerCoreAgentContribution } from '../../coreAgent/electron-browser/coreAgent.contribution.js';
+import '../../coreAgent/electron-browser/coreAgentRunShellService.js';
 import '../browser/agentSessions/agentHost/agentHostSettings.contribution.js';
 import '../browser/agentSessions/agentHost/agentSessionSettings.contribution.js';
 import { AgentSessionProviders, getAgentSessionProviderName } from '../browser/agentSessions/agentSessions.js';
