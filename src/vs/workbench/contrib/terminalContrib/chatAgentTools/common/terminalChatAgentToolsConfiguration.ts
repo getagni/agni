@@ -537,7 +537,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 			localize('agentSandbox.enabledSetting.offDescription', 'Disable sandboxing for agent mode tools.'),
 			localize('agentSandbox.enabledSetting.onDescription', 'Enable sandboxing for agent mode tools.'),
 		],
-		default: AgentSandboxEnabledValue.Off,
+		default: AgentSandboxEnabledValue.On,
 		tags: ['preview'],
 		restricted: true,
 		experiment: {
@@ -573,7 +573,7 @@ export const terminalChatAgentToolsConfiguration: IStringDictionary<IConfigurati
 			localize('agentSandbox.windowsEnabledSetting.offDescription', 'Disable sandboxing for agent mode tools on Windows.'),
 			localize('agentSandbox.windowsEnabledSetting.onDescription', 'Enable sandboxing for agent mode tools on Windows.'),
 		],
-		default: AgentSandboxEnabledValue.Off,
+		default: AgentSandboxEnabledValue.On,
 		tags: ['experimental'],
 		restricted: true,
 		experiment: {

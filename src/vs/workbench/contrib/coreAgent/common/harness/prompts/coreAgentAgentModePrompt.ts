@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { buildActionsWithCareSection } from './sections/actionsWithCare.js';
+import { buildAvoidDestructiveActionsSection } from './sections/avoidDestructiveActions.js';
 import { buildBiasToActionSection } from './sections/biasToAction.js';
 import { buildDoingTasksSection } from './sections/doingTasks.js';
 import { buildOutputEfficiencySection } from './sections/outputEfficiency.js';
@@ -35,6 +36,7 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildDoingTasksSection({ allowEdits: true, allowTerminal: true }),
 			buildBiasToActionSection(),
 			buildActionsWithCareSection(),
+			buildAvoidDestructiveActionsSection(),
 			buildToolUseSection({ mode: 'agent' }),
 			buildOutputEfficiencySection({ maxWordsBetweenTools: 50 }),
 			AGENT_MODE_BEHAVIOR,

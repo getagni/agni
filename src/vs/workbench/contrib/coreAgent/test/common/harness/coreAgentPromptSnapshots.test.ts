@@ -27,6 +27,7 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.ok(idx > 100, 'static section should be substantial');
 		assert.ok(prompt.indexOf('Workspace folders') > idx);
 		assert.match(prompt, /# Safety/);
+		assert.match(prompt, /# Avoid destructive actions/);
 		assert.match(prompt, /# Using tools/);
 		assert.match(prompt, /# Bias to action/);
 	});
