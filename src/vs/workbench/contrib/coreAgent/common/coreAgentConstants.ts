@@ -28,7 +28,7 @@ export const CORE_AGENT_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
 /** Maximum allowed shell command timeout in milliseconds. */
 export const CORE_AGENT_SHELL_MAX_TIMEOUT_MS = 600_000;
 
-export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 100;
+export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 200;
 export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
 
 /** Maximum grep match lines returned to the model in one tool call. */

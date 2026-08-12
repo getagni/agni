@@ -55,7 +55,7 @@ export class ChatViewWelcomeController extends Disposable {
 
 		this.element = dom.append(this.container, dom.$('.chat-view-welcome'));
 		this._register(Event.runAndSubscribe(
-			delegate.onDidChangeViewWelcomeState,
+			this.delegate.onDidChangeViewWelcomeState,
 			() => this.update()));
 		this._register(chatViewsWelcomeRegistry.onDidChange(() => this.update(true)));
 	}
@@ -67,7 +67,7 @@ export class ChatViewWelcomeController extends Disposable {
 	}
 
 	private update(force?: boolean): void {
-		const enabled = this.delegate.shouldShowWelcome();
+		const enabled = false;
 		if (this.enabled === enabled && !force) {
 			return;
 		}

@@ -119,6 +119,7 @@ export class ChatCompositeBar extends Disposable {
 		// the New Chat button at the end of the strip; items are contributed into
 		// Menus.SessionChatTabBar.
 		const actionMenuContainer = $('.chat-composite-bar-action-menu');
+		actionMenuContainer.style.display = 'none';
 		this._tabsRow.appendChild(actionMenuContainer);
 		this._actionMenuToolbar = this._register(this._instantiationService.createInstance(MenuWorkbenchToolBar, actionMenuContainer, Menus.SessionChatTabBar, {
 			hiddenItemStrategy: HiddenItemStrategy.Ignore,
@@ -322,21 +323,6 @@ export class ChatCompositeBar extends Disposable {
 		}));
 
 		tab.appendChild(indicator);
-
-		// Close button — contributed via Menus.SessionChatTab (the chat tab menu).
-		// Only non-main chats can be closed; the main chat lives and dies with its
-		// session, so its tab renders no actions toolbar. The tab's chat (and its
-		// session) is forwarded as the action argument.
-		if (!isMainChat && session) {
-			const actionsContainer = $('.chat-composite-bar-tab-actions');
-			tab.appendChild(actionsContainer);
-			const tabToolbar = this._tabDisposables.add(this._instantiationService.createInstance(MenuWorkbenchToolBar, actionsContainer, Menus.SessionChatTab, {
-				hiddenItemStrategy: HiddenItemStrategy.Ignore,
-				menuOptions: { shouldForwardArgs: true },
-				toolbarOptions: { primaryGroup: () => true },
-			}));
-			tabToolbar.context = { session, chat };
-		}
 
 		this._tabsContainer.appendChild(tab);
 

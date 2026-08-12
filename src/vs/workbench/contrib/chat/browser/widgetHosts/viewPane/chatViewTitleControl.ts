@@ -116,6 +116,7 @@ export class ChatViewTitleControl extends Disposable {
 
 		// Title controls
 		this.titleContainer = elements.root;
+		this.titleContainer.style.display = 'none';
 		this._register(Gesture.addTarget(this.titleContainer));
 		for (const eventType of [TouchEventType.Tap, EventType.CLICK]) {
 			this._register(addDisposableListener(this.titleContainer, eventType, () => {

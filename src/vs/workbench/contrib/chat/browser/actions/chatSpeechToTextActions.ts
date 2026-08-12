@@ -71,7 +71,7 @@ class ToggleChatSpeechToTextAction extends Action2 {
 			menu: [{
 				id: MenuId.ChatExecute,
 				order: -11,
-				when: ContextKeyExpr.and(ChatSpeechToTextConfigured, ChatSpeechToTextPreparing.negate()),
+				when: ContextKeyExpr.false(),
 				group: 'navigation',
 			}],
 			keybinding: {
@@ -166,7 +166,7 @@ class ChatSpeechToTextPreparingAction extends Action2 {
 			menu: [{
 				id: MenuId.ChatExecute,
 				order: -11,
-				when: ContextKeyExpr.and(ChatSpeechToTextConfigured, ChatSpeechToTextPreparing),
+				when: ContextKeyExpr.false(),
 				group: 'navigation',
 			}],
 		});

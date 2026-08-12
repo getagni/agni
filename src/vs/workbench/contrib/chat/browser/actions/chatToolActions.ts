@@ -127,10 +127,7 @@ export class ConfigureToolsAction extends Action2 {
 			category: CHAT_CATEGORY,
 			precondition: ChatContextKeys.chatModeKind.isEqualTo(ChatModeKind.Agent),
 			menu: [{
-				when: ContextKeyExpr.and(
-					ChatContextKeys.chatModeKind.isEqualTo(ChatModeKind.Agent),
-					ChatContextKeys.lockedToCodingAgent.negate(),
-				),
+				when: ContextKeyExpr.false(),
 				id: MenuId.ChatInput,
 				group: 'navigation',
 				order: 100,

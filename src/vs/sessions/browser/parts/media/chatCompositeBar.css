@@ -155,15 +155,7 @@
 	No `overflow: hidden` here — it would clip the meta buttons' focus ring at the
 	row's 22px height. The workspace label self-truncates via its own containers. */
 .chat-composite-bar-meta-row {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	height: 22px;
-	font-size: var(--vscode-agents-fontSize-label1, 12px);
-	font-weight: var(--vscode-agents-fontWeight-regular, 400);
-	line-height: 18px;
-	color: var(--chat-tab-inactive-foreground, var(--session-view-foreground));
-	white-space: nowrap;
+	display: none;
 }
 
 /* Session header meta toolbar: contributed actions render as compact secondary buttons. */

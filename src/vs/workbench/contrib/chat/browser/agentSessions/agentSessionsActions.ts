@@ -131,10 +131,7 @@ export class PickAgentSessionAction extends Action2 {
 			menu: [
 				{
 					id: MenuId.ViewTitle,
-					when: ContextKeyExpr.and(
-						ContextKeyExpr.equals('view', ChatViewId),
-						ContextKeyExpr.equals(`config.${ChatConfiguration.ChatViewSessionsEnabled}`, false)
-					),
+					when: ContextKeyExpr.false(),
 					group: 'navigation',
 					order: 2
 				},
@@ -935,6 +932,7 @@ export class RefreshAgentSessionsViewerAction extends Action2 {
 				id: MenuId.AgentSessionsToolbar,
 				group: 'navigation',
 				order: 1,
+				when: ContextKeyExpr.false(),
 			},
 		});
 	}
@@ -960,6 +958,7 @@ export class FindAgentSessionInViewerAction extends Action2 {
 				id: MenuId.AgentSessionsToolbar,
 				group: 'navigation',
 				order: 2,
+				when: ContextKeyExpr.false(),
 			}
 		});
 	}

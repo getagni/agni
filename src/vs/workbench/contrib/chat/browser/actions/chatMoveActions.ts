@@ -40,7 +40,7 @@ export function registerMoveActions() {
 				f1: true,
 				menu: {
 					id: MenuId.ViewTitle,
-					when: ContextKeyExpr.equals('view', ChatViewId),
+					when: ContextKeyExpr.false(),
 					order: 0,
 					group: '1_open'
 				},
@@ -63,7 +63,7 @@ export function registerMoveActions() {
 				f1: true,
 				menu: {
 					id: MenuId.ViewTitle,
-					when: ContextKeyExpr.equals('view', ChatViewId),
+					when: ContextKeyExpr.false(),
 					order: 0,
 					group: '1_open'
 				},

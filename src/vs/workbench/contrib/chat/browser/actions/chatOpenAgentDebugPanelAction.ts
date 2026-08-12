@@ -75,7 +75,7 @@ export function registerChatOpenAgentDebugPanelAction() {
 					when: ChatContextKeys.inChatEditor.negate()
 				}, {
 					id: MenuId.ViewTitle,
-					when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals('view', ChatViewId)),
+					when: ContextKeyExpr.false(),
 					order: 0,
 					group: '4_logs'
 				}]

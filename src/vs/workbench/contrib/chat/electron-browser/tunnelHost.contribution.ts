@@ -14,10 +14,8 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { IsSessionsWindowContext, RemoteNameContext } from '../../../common/contextkeys.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IOutputService } from '../../../services/output/common/output.js';
-import { ChatContextKeyExprs, ChatContextKeys } from '../common/actions/chatContextKeys.js';
 import { ITunnelHostService } from '../common/tunnelHost.js';
 import { CONFIGURATION_KEY_MICROSOFT_AUTH, SHOW_TUNNEL_HOST_OUTPUT_ID, TunnelHostService } from './tunnelHostService.js';
 import { TUNNEL_HOST_LOG_ID } from '../../../../platform/agentHost/common/tunnelAgentHost.js';
@@ -70,12 +68,7 @@ registerAction2(class ToggleRemoteConnectionsAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				order: 10,
 				group: 'navigation',
-				when: ContextKeyExpr.and(
-					ChatContextKeys.enabled,
-					IsSessionsWindowContext.toNegated(),
-					RemoteNameContext.isEqualTo(''),
-					ChatContextKeyExprs.isAgentHostSession,
-				)
+				when: ContextKeyExpr.false(),
 			}
 		});
 	}

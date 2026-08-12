@@ -1502,7 +1502,7 @@ export function registerChatActions() {
 				},
 				{
 					id: MenuId.ViewTitle,
-					when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals('view', ChatViewId)),
+					when: ContextKeyExpr.false(),
 					order: 15,
 					group: '3_configure'
 				}]
@@ -1524,10 +1524,7 @@ export function registerChatActions() {
 			icon: Codicon.gear
 		},
 		group: 'navigation',
-		when: ContextKeyExpr.and(
-			ChatContextKeys.enabled,
-			ContextKeyExpr.equals('view', ChatViewId),
-		),
+		when: ContextKeyExpr.false(),
 		order: 6
 	});
 }
@@ -1821,10 +1818,7 @@ registerAction2(class ToggleDefaultVisibilityAction extends Action2 {
 			f1: false,
 			menu: {
 				id: MenuId.ViewTitle,
-				when: ContextKeyExpr.and(
-					ContextKeyExpr.equals('view', ChatViewId),
-					ChatContextKeys.panelLocation.isEqualTo(ViewContainerLocation.AuxiliaryBar),
-				),
+				when: ContextKeyExpr.false(),
 				order: 0,
 				group: '5_configure'
 			},

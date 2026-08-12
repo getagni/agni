@@ -3253,9 +3253,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		this.attachedContextContainer = elements.attachedContextContainer;
 		const toolbarsContainer = elements.inputToolbars;
 		this.secondaryToolbarContainer = elements.secondaryToolbar;
-		if (this.options.renderStyle === 'compact') {
-			this.secondaryToolbarContainer.style.display = 'none';
-		}
+		this.secondaryToolbarContainer.style.display = 'none';
 		this.chatEditingSessionWidgetContainer = elements.chatEditingSessionWidgetContainer;
 		this.chatInputTodoListWidgetContainer = elements.chatInputTodoListWidgetContainer;
 		this.chatArtifactsWidgetContainer = elements.chatArtifactsWidgetContainer;
@@ -3268,7 +3266,9 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		this.chatInputNotificationContainer = elements.chatInputNotificationContainer;
 		this.chatGoalBannerContainer = elements.chatGoalBannerContainer;
 		this.contextUsageWidgetContainer = elements.contextUsageWidgetContainer;
+		this.contextUsageWidgetContainer.style.display = 'none';
 		this.statusToolbarContainer = elements.statusToolbarContainer;
+		this.statusToolbarContainer.style.display = 'none';
 
 		if (this.options.renderStyle === 'compact') {
 			toolbarsContainer.prepend(this.contextUsageWidgetContainer);
@@ -3571,6 +3571,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			hiddenItemStrategy: HiddenItemStrategy.NoHide,
 		}));
 		this.executeToolbar.getElement().classList.add('chat-execute-toolbar');
+		this.executeToolbar.getElement().style.display = 'none';
 		this.executeToolbar.context = { widget } satisfies IChatExecuteActionContext;
 		this._register(this.executeToolbar.onDidChangeMenuItems(() => {
 			if (this.cachedWidth && typeof this.cachedExecuteToolbarWidth === 'number' && this.cachedExecuteToolbarWidth !== this.executeToolbar.getItemsWidth()) {
@@ -3611,6 +3612,7 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		// space (`flex: 1 1 0`) while the chips pin to the right next to
 		// the context-usage widget.
 		const genericChipsContainer = dom.$('.chat-secondary-generic-chips');
+		genericChipsContainer.style.display = 'none';
 		const genericChipsLane = this._register(this.instantiationService.createInstance(
 			AgentHostGenericConfigChips,
 			widget,

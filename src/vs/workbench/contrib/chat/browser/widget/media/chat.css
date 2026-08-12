@@ -1772,10 +1772,19 @@ have to be updated for changes to the rules above, or to support more deeply nes
 }
 
 .interactive-session .chat-secondary-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	padding: 0 4px;
+	display: none;
+}
+
+.interactive-session .chat-input-toolbars > .chat-execute-toolbar {
+	display: none;
+}
+
+.interactive-session .chat-welcome-view-container {
+	display: none !important;
+}
+
+.interactive-session .interactive-item-container.interactive-response .header {
+	display: none;
 }
 
 .interactive-session .chat-secondary-toolbar:empty {
