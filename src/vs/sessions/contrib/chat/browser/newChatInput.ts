@@ -6,17 +6,11 @@
 import './media/chatInput.css';
 import './media/chatInputMobile.css';
 import * as dom from '../../../../base/browser/dom.js';
-import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
-import { Gesture, EventType as TouchEventType } from '../../../../base/browser/touch.js';
-import { Codicon } from '../../../../base/common/codicons.js';
-import { spinningLoading } from '../../../../platform/theme/common/iconRegistry.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import type { IManagedHoverContent } from '../../../../base/browser/ui/hover/hover.js';
-import { IMenuEntryActionViewItemOptions, MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { CodeEditorWidget, ICodeEditorWidgetOptions } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { EditorExtensionsRegistry } from '../../../../editor/browser/editorExtensions.js';
 import { IEditorConstructionOptions } from '../../../../editor/browser/config/editorConfiguration.js';
@@ -35,17 +29,11 @@ import { AccessibilityVerbositySettingId } from '../../../../workbench/contrib/a
 import { AccessibilityCommandId } from '../../../../workbench/contrib/accessibility/common/accessibilityCommands.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { IHoverService } from '../../../../platform/hover/browser/hover.js';
-import { getDefaultHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegateFactory.js';
-import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
-import { renderIcon } from '../../../../base/browser/ui/iconLabel/iconLabels.js';
-import { ThemeIcon } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import * as aria from '../../../../base/browser/ui/aria/aria.js';
 import { ContextMenuController } from '../../../../editor/contrib/contextmenu/browser/contextmenu.js';
 import { getSimpleEditorOptions } from '../../../../workbench/contrib/codeEditor/browser/simpleEditorOptions.js';
 import { NewChatContextAttachments } from './newChatContextAttachments.js';
-import { NewChatVoiceController } from './newChatVoice.js';
 import { SessionTypePicker } from './sessionTypePicker.js';
 import { IActiveSession } from '../../../services/sessions/common/sessionsManagement.js';
 import { MobileSessionTypePicker } from './mobile/mobileSessionTypePicker.js';
@@ -53,13 +41,6 @@ import { installMobileChipLaneScroll } from '../../../browser/parts/mobile/mobil
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { Menus } from '../../../browser/menus.js';
 import { HiddenItemStrategy, MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
-import { MenuId, MenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { SlashCommandHandler } from './slashCommands.js';
 import { VariableCompletionHandler } from './variableCompletions.js';
 import { SessionReferenceCompletionHandler } from './sessionReferenceCompletions.js';
@@ -78,17 +59,12 @@ import { ModelPicker, ModelPickerActionViewItem } from './modelPicker.js';
 import { ISessionModelSelectionModel, SessionModelSelectionModel } from './sessionModelSelectionModel.js';
 import { ISessionContext, SessionContext } from '../../../services/sessions/browser/sessionContext.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
-import { IChatStatusItemService } from '../../../../workbench/contrib/chat/browser/chatStatus/chatStatusItemService.js';
 import { handleTerminalCommandPaste, isTerminalCommandInput } from '../../../../workbench/contrib/chat/browser/chatTerminalCommandPaste.js';
 import { getChatSessionType } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { ChatSpeechToTextState, IChatSpeechToTextService } from '../../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { isDictating, startDictation, stopDictation } from '../../../../workbench/contrib/chat/browser/speechToText/dictationSession.js';
 
 
-const OPEN_OTEL_SETTINGS_COMMAND = 'github.copilot.chat.otel.openSettings';
-const OTEL_STATUS_COMMAND = 'github.copilot.chat.otel.statusActive';
-const OTEL_STATUS_ENTRY_ID = 'copilot.otelStatus';
-const OTEL_DOCS_URL = 'https://code.visualstudio.com/docs/copilot/guides/monitoring-agents';
 const STORAGE_KEY_DRAFT_STATE = 'sessions.draftState';
 const MIN_EDITOR_HEIGHT = 50;
 const MAX_EDITOR_HEIGHT = 200;
@@ -97,106 +73,6 @@ const NEW_CHAT_INPUT_FONT_FAMILY = 'system-ui, -apple-system, sans-serif';
 interface IDraftState {
 	inputText: string;
 	attachments: readonly IChatRequestVariableEntry[];
-}
-
-class NewChatInputStatusActionViewItem extends MenuEntryActionViewItem {
-	private readonly hoverContentDisposables = this._register(new MutableDisposable<DisposableStore>());
-
-	constructor(
-		action: MenuItemAction,
-		options: IMenuEntryActionViewItemOptions | undefined,
-		@IKeybindingService keybindingService: IKeybindingService,
-		@INotificationService notificationService: INotificationService,
-		@IContextKeyService contextKeyService: IContextKeyService,
-		@IThemeService themeService: IThemeService,
-		@IContextMenuService contextMenuService: IContextMenuService,
-		@IAccessibilityService accessibilityService: IAccessibilityService,
-		@IChatStatusItemService private readonly chatStatusItemService: IChatStatusItemService,
-		@IHoverService private readonly hoverService: IHoverService,
-		@ICommandService private readonly commandService: ICommandService,
-	) {
-		super(action, options, keybindingService, notificationService, contextKeyService, themeService, contextMenuService, accessibilityService);
-	}
-
-	override render(container: HTMLElement): void {
-		super.render(container);
-
-		if (this._commandAction.id !== OTEL_STATUS_COMMAND) {
-			return;
-		}
-
-		this._register(this.chatStatusItemService.onDidChange(e => {
-			if (e.entry.id === OTEL_STATUS_ENTRY_ID) {
-				this.updateTooltip();
-			}
-		}));
-	}
-
-	override async onClick(event: MouseEvent): Promise<void> {
-		if (this._commandAction.id === OTEL_STATUS_COMMAND && this.element) {
-			event.preventDefault();
-			event.stopPropagation();
-			this.hoverService.showManagedHover(this.element);
-			return;
-		}
-
-		await super.onClick(event);
-	}
-
-	protected override getHoverContents(): IManagedHoverContent | undefined {
-		if (this._commandAction.id === OTEL_STATUS_COMMAND) {
-			return { element: () => this._renderStatusHover() };
-		}
-
-		return super.getHoverContents();
-	}
-
-	protected override getTooltip(): string {
-		if (this._commandAction.id === OTEL_STATUS_COMMAND) {
-			const tooltip = this._getStatusEntryTooltip();
-			if (tooltip) {
-				return tooltip;
-			}
-		}
-
-		return super.getTooltip();
-	}
-
-	private _getStatusEntryTooltip(): string | undefined {
-		for (const entry of this.chatStatusItemService.getEntries()) {
-			if (entry.id === OTEL_STATUS_ENTRY_ID) {
-				return entry.tooltip;
-			}
-		}
-
-		return undefined;
-	}
-
-	private _renderStatusHover(): HTMLElement {
-		const store = new DisposableStore();
-		this.hoverContentDisposables.value = store;
-
-		const root = dom.$('.new-chat-input-status-hover');
-		root.appendChild(dom.$('.new-chat-input-status-hover-title', undefined, localize('newChatInput.status.otel.title', "Monitoring with OpenTelemetry enabled")));
-		root.appendChild(dom.$('.new-chat-input-status-hover-detail', undefined, this._getStatusEntryTooltip() ?? super.getTooltip()));
-
-		const actions = root.appendChild(dom.$('.new-chat-input-status-hover-actions'));
-		const learnMoreButton = store.add(new Button(actions, { ...defaultButtonStyles, secondary: true }));
-		learnMoreButton.label = localize('newChatInput.status.otel.learnMore', "Learn More");
-		store.add(learnMoreButton.onDidClick(() => {
-			void this.commandService.executeCommand('vscode.open', URI.parse(OTEL_DOCS_URL));
-			this.hoverService.hideHover(true);
-		}));
-
-		const manageButton = store.add(new Button(actions, { ...defaultButtonStyles, secondary: true }));
-		manageButton.label = localize('newChatInput.status.otel.manage', "Manage");
-		store.add(manageButton.onDidClick(() => {
-			void this.commandService.executeCommand(OPEN_OTEL_SETTINGS_COMMAND);
-			this.hoverService.hideHover(true);
-		}));
-
-		return root;
-	}
 }
 
 /**
@@ -319,7 +195,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@ILogService private readonly logService: ILogService,
-		@IHoverService private readonly hoverService: IHoverService,
 		@IStorageService private readonly storageService: IStorageService,
 		@IDialogService private readonly dialogService: IDialogService,
 		@IKeybindingService private readonly keybindingService: IKeybindingService,
@@ -402,26 +277,14 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 
 		// Attachments row (pills only) inside input area, above editor
 		const attachRow = dom.append(inputArea, dom.$('.sessions-chat-attach-row'));
-		const attachedContextContainer = dom.append(attachRow, dom.$('.sessions-chat-attached-context'));
-		this._contextAttachments.renderAttachedContext(attachedContextContainer);
-		this._contextAttachments.registerDropTarget(root);
-		this._contextAttachments.registerPasteHandler(inputArea);
+		attachRow.style.display = 'none';
 
 		this._createEditor(inputArea, editorOverflowWidgetsDomNode);
 		this._createInputToolbar(inputArea);
 
 		const newChatBottomContainer = dom.append(parent, dom.$('.new-chat-bottom-container'));
 		const newChatControlsContainer = dom.append(newChatBottomContainer, dom.$('.new-chat-controls-container'));
-		if (this.options.renderSessionTypePickerInControls !== false) {
-			const sessionTypePickerHost = dom.append(newChatControlsContainer, dom.$('.new-chat-session-type-picker-host'));
-			this.sessionTypePicker.render(sessionTypePickerHost);
-		}
 		this._register(this._scopedInstantiationService.createInstance(MenuWorkbenchToolBar, dom.append(newChatControlsContainer, dom.$('')), Menus.NewSessionControl, {
-			hiddenItemStrategy: HiddenItemStrategy.NoHide,
-		}));
-
-		const repoConfigContainer = dom.append(newChatBottomContainer, dom.$('.new-chat-repo-config-container'));
-		this._register(this._scopedInstantiationService.createInstance(MenuWorkbenchToolBar, repoConfigContainer, Menus.NewSessionRepositoryConfig, {
 			hiddenItemStrategy: HiddenItemStrategy.NoHide,
 		}));
 
@@ -433,19 +296,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		// pointer-event-based scroll handler that no-ops on desktop and
 		// kicks in once a drag crosses a small threshold on phone.
 		this._register(installMobileChipLaneScroll(newChatBottomContainer, this.layoutService));
-
-		// Generic extension point for status indicators in the new-session view.
-		const statusContainer = dom.append(repoConfigContainer, dom.$('.new-chat-status-toolbar'));
-		this._register(this.instantiationService.createInstance(MenuWorkbenchToolBar, statusContainer, MenuId.ChatInputStatus, {
-			hiddenItemStrategy: HiddenItemStrategy.NoHide,
-			toolbarOptions: { primaryGroup: () => true },
-			actionViewItemProvider: (action, options) => {
-				if (action.id === OTEL_STATUS_COMMAND && action instanceof MenuItemAction) {
-					return this.instantiationService.createInstance(NewChatInputStatusActionViewItem, action, options);
-				}
-				return undefined;
-			},
-		}));
 
 		// Restore draft input state from storage
 		this._restoreState();
@@ -666,30 +516,10 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 		this._editor.updateOptions({ fontFamily: isCommand ? EDITOR_FONT_DEFAULTS.fontFamily : NEW_CHAT_INPUT_FONT_FAMILY });
 	}
 
-	private _createAttachButton(container: HTMLElement): void {
-		const attachButton = dom.append(container, dom.$('.sessions-chat-attach-button'));
-		const attachButtonLabel = localize('addContext', "Add Context...");
-		attachButton.tabIndex = 0;
-		attachButton.role = 'button';
-		attachButton.ariaLabel = attachButtonLabel;
-		this._register(this.hoverService.setupDelayedHover(attachButton, {
-			content: attachButtonLabel,
-			position: { hoverPosition: HoverPosition.BELOW },
-			appearance: { showPointer: true }
-		}));
-		dom.append(attachButton, renderIcon(Codicon.add));
-		this._register(dom.addDisposableListener(attachButton, dom.EventType.CLICK, () => {
-			this._contextAttachments.showPicker(this.options.getContextFolderUri());
-		}));
-	}
-
 	private _createInputToolbar(container: HTMLElement): void {
 		const toolbar = dom.append(container, dom.$('.sessions-chat-toolbar'));
 
-		this._createAttachButton(toolbar);
-
-		// Session config pickers (such as model) — rendered via MenuWorkbenchToolBar
-		// Visibility controlled by context keys (isActiveSessionBackgroundProvider, isNewChatSession)
+		// Model picker — rendered via MenuWorkbenchToolBar
 		const configContainer = dom.append(toolbar, dom.$('.sessions-chat-config-toolbar'));
 		this._register(this._scopedInstantiationService.createInstance(MenuWorkbenchToolBar, configContainer, Menus.NewSessionConfig, {
 			hiddenItemStrategy: HiddenItemStrategy.NoHide,
@@ -700,109 +530,6 @@ export class NewChatInputWidget extends Disposable implements IHistoryNavigation
 				}
 				return undefined;
 			},
-		}));
-
-		dom.append(toolbar, dom.$('.sessions-chat-toolbar-spacer'));
-
-		// Dictation (speech-to-text) mic button. Shares the STT service, mic
-		// device, and gating (on-device support + `chat.speechToText.enabled`)
-		// with the main chat input; inserts the transcript into this composer's
-		// editor. Placed before the voice controls so dictation leads the
-		// mic-related group.
-		try {
-			this._createSpeechToTextButton(toolbar);
-		} catch (error) {
-			this.logService.error('Failed to create new-session dictation control:', error);
-		}
-
-		// Voice controls (mic/stop/settings/disconnect). The hand-built toolbar
-		// can't use the shared `MenuId.ChatExecute`, so a dedicated menu is used.
-		// Keep the session picker usable when optional voice initialization fails.
-		const voiceContainer = dom.append(toolbar, dom.$('.sessions-chat-voice-toolbar'));
-		try {
-			this._register(this.instantiationService.createInstance(NewChatVoiceController, {
-				toolbarContainer: voiceContainer,
-				inputContainer: container,
-				composer: this,
-			}));
-		} catch (error) {
-			this.logService.error('Failed to create new-session voice controls:', error);
-		}
-
-		this._loadingSpinner = dom.append(toolbar, dom.$('.sessions-chat-loading-spinner'));
-		const loadingIcon = dom.append(this._loadingSpinner, renderIcon(ThemeIcon.modify(Codicon.loading, 'spin')));
-		loadingIcon.setAttribute('aria-hidden', 'true');
-		this._register(this.hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), this._loadingSpinner, localize('loading', "Loading...")));
-		this._loadingSpinner.classList.toggle('visible', this.options.loading.get());
-
-		const sendButtonContainer = dom.append(toolbar, dom.$('.sessions-chat-send-button'));
-		const sendButton = this._sendButton = this._register(new Button(sendButtonContainer, {
-			secondary: true,
-			title: this.options.supportsBackground
-				? localize('sendWithBackgroundHint', "Send (Alt-click to start in the background)")
-				: localize('send', "Send"),
-			ariaLabel: localize('send', "Send"),
-		}));
-		sendButton.icon = Codicon.newLine;
-		// Hold Alt while clicking Send to start the session in the background.
-		this._register(sendButton.onDidClick(e => this._send(!!this.options.supportsBackground && !!(e as MouseEvent | KeyboardEvent | undefined)?.altKey)));
-	}
-
-	private _createSpeechToTextButton(container: HTMLElement): void {
-		const sttService = this.chatSpeechToTextService;
-
-		const button = dom.append(container, dom.$('.sessions-chat-stt-button'));
-		button.tabIndex = 0;
-		button.role = 'button';
-		const micLabel = localize('sessionsStt.dictate', "Dictate (Speech to Text)");
-		const stopLabel = localize('sessionsStt.stop', "Stop Dictation");
-		this._register(this.hoverService.setupDelayedHover(button, {
-			content: micLabel,
-			position: { hoverPosition: HoverPosition.BELOW },
-			appearance: { showPointer: true }
-		}));
-
-		const renderState = () => {
-			const preparing = sttService.isPreparingModel;
-			const recording = sttService.state !== ChatSpeechToTextState.Idle;
-			dom.clearNode(button);
-			const icon = preparing ? spinningLoading : (recording ? Codicon.stopCircle : Codicon.mic);
-			dom.append(button, renderIcon(icon));
-			button.classList.toggle('recording', recording && !preparing);
-			button.ariaLabel = preparing
-				? localize('sessionsStt.preparing', "Preparing Speech to Text Model…")
-				: (recording ? stopLabel : micLabel);
-		};
-		renderState();
-		this._register(sttService.onDidChangeState(renderState));
-		this._register(sttService.onDidChangePreparingModel(renderState));
-
-		const updateVisibility = () => {
-			button.classList.toggle('hidden', !sttService.isConfigured);
-		};
-		updateVisibility();
-		this._register(this.configurationService.onDidChangeConfiguration(e => {
-			if (e.affectsConfiguration('chat.speechToText.enabled')) {
-				updateVisibility();
-			}
-		}));
-
-		const toggle = () => this._toggleDictation();
-		// A styled div doesn't get Enter/Space activation or touch tap for free;
-		// wire them explicitly so the button is keyboard- and touch-accessible.
-		this._register(Gesture.addTarget(button));
-		[dom.EventType.CLICK, TouchEventType.Tap].forEach(eventType => {
-			this._register(dom.addDisposableListener(button, eventType, e => {
-				dom.EventHelper.stop(e);
-				void toggle();
-			}));
-		});
-		this._register(dom.addDisposableListener(button, dom.EventType.KEY_DOWN, e => {
-			const event = new StandardKeyboardEvent(e);
-			if (event.equals(KeyCode.Enter) || event.equals(KeyCode.Space)) {
-				dom.EventHelper.stop(event, true);
-				void toggle();
-			}
 		}));
 	}
 

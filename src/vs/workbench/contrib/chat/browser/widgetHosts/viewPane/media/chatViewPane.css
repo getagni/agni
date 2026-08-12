@@ -167,6 +167,7 @@
 	}
 
 	.agent-sessions-toolbar {
+		display: none;
 
 		.action-item {
 			/* align with the title actions*/

@@ -9,8 +9,7 @@ import { ClaudeSessionConfigKey } from '../../../../../../platform/agentHost/com
 import { CodexSessionConfigKey } from '../../../../../../platform/agentHost/common/codexSessionConfigKeys.js';
 import { SessionConfigKey } from '../../../../../../platform/agentHost/common/sessionConfigKeys.js';
 import { ContextKeyExpr } from '../../../../../../platform/contextkey/common/contextkey.js';
-import { IsSessionsWindowContext, WorkspaceFolderCountContext } from '../../../../../common/contextkeys.js';
-import { ChatContextKeys, ChatContextKeyExprs } from '../../../common/actions/chatContextKeys.js';
+import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 
 /**
  * Agent-host pickers live under `MenuId.ChatInputSecondary` group
@@ -50,11 +49,7 @@ export class OpenAgentHostFolderPickerAction extends Action2 {
 				// from and we are in a regular editor window (the agent sessions
 				// window has its own workspace picker). Ordered last in the chip
 				// row to match the extension-host Copilot CLI layout.
-				when: ContextKeyExpr.and(
-					ChatContextKeyExprs.isAgentHostSession,
-					WorkspaceFolderCountContext.greater(1),
-					IsSessionsWindowContext.negate(),
-				),
+				when: ContextKeyExpr.false(),
 			}],
 		});
 	}
@@ -73,7 +68,7 @@ export class OpenAgentHostModePickerAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				group: 'navigation',
 				order: 0.7,
-				when: ChatContextKeyExprs.isAgentHostSession,
+				when: ContextKeyExpr.false(),
 			}],
 		});
 	}
@@ -92,7 +87,7 @@ export class OpenAgentHostAutoApprovePickerAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				group: 'navigation',
 				order: 0.8,
-				when: ChatContextKeyExprs.isAgentHostSession,
+				when: ContextKeyExpr.false(),
 			}],
 		});
 	}
@@ -111,7 +106,7 @@ export class OpenAgentHostPermissionModePickerAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				group: 'navigation',
 				order: 0.9,
-				when: ChatContextKeyExprs.isAgentHostSession,
+				when: ContextKeyExpr.false(),
 			}],
 		});
 	}
@@ -130,7 +125,7 @@ export class OpenAgentHostCodexApprovalsPickerAction extends Action2 {
 				id: MenuId.ChatInputSecondary,
 				group: 'navigation',
 				order: 0.9,
-				when: ChatContextKeyExprs.isAgentHostSession,
+				when: ContextKeyExpr.false(),
 			}],
 		});
 	}

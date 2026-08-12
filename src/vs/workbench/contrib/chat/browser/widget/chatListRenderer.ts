@@ -349,6 +349,9 @@ export interface IChatRendererDelegate {
 const mostRecentResponseClassName = 'chat-most-recent-response';
 
 export function shouldHideChatUserIdentity(username: string, sessionResource: URI, isResponse: boolean, isSessionsWindow: boolean, isSystemInitiatedRequest: boolean): boolean {
+	if (isResponse) {
+		return true;
+	}
 	const sessionType = getChatSessionType(sessionResource);
 	return username === COPILOT_USERNAME ||
 		(isResponse && isAgentHostCopilotSessionType(sessionType)) ||

@@ -37,7 +37,6 @@ import { EditorResourceAccessor, isEditorCommandsContext, SideBySideEditor } fro
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ExplorerFolderContext } from '../../../files/common/files.js';
-import { CTX_INLINE_CHAT_V2_ENABLED } from '../../../inlineChat/common/inlineChat.js';
 import { AnythingQuickAccessProvider } from '../../../search/browser/anythingQuickAccess.js';
 import { isSearchTreeFileMatch, isSearchTreeMatch } from '../../../search/browser/searchTreeModel/searchTreeCommon.js';
 import { ISymbolQuickPickItem, SymbolsQuickAccessProvider } from '../../../search/browser/symbolsQuickAccess.js';
@@ -479,27 +478,12 @@ export class AttachContextAction extends Action2 {
 				weight: KeybindingWeight.EditorContrib
 			},
 			menu: [{
-				when: ContextKeyExpr.and(
-					ChatContextKeys.inQuickChat.negate(),
-					ChatContextKeys.location.isEqualTo(ChatAgentLocation.Chat),
-					ContextKeyExpr.or(
-						ChatContextKeys.lockedToCodingAgent.negate(),
-						ChatContextKeys.agentSupportsAttachments
-					)
-				),
+				when: ContextKeyExpr.false(),
 				id: MenuId.ChatInput,
 				group: 'navigation',
 				order: -1
 			}, {
-				when: ContextKeyExpr.and(
-					ChatContextKeys.inQuickChat.negate(),
-					ChatContextKeys.location.isEqualTo(ChatAgentLocation.EditorInline),
-					CTX_INLINE_CHAT_V2_ENABLED,
-					ContextKeyExpr.or(
-						ChatContextKeys.lockedToCodingAgent.negate(),
-						ChatContextKeys.agentSupportsAttachments
-					)
-				),
+				when: ContextKeyExpr.false(),
 				id: MenuId.ChatInput,
 				group: 'navigation',
 				order: 2

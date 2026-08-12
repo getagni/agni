@@ -125,11 +125,7 @@
 }
 
 .new-chat-widget-container .new-chat-bottom-container .new-chat-repo-config-container {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	min-width: 0;
-	overflow: hidden;
+	display: none;
 }
 
 /* Allow nested toolbar items to shrink so labels can ellipsize when space is tight.

@@ -11,7 +11,6 @@ import { registerSingleton, InstantiationType } from '../../../../../platform/in
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { Extensions as QuickAccessExtensions, IQuickAccessRegistry } from '../../../../../platform/quickinput/common/quickAccess.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-import { AgentSessionsViewerOrientation, AgentSessionsViewerPosition } from './agentSessions.js';
 import { IAgentSessionsService, AgentSessionsService } from './agentSessionsService.js';
 import { LocalAgentsSessionsController } from './localAgentSessionsController.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../common/contributions.js';
@@ -61,6 +60,7 @@ MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
 	group: 'navigation',
 	order: 3,
 	icon: Codicon.filter,
+	when: ContextKeyExpr.false(),
 } satisfies ISubmenuItem);
 
 MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
@@ -71,10 +71,7 @@ MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
 	},
 	group: 'navigation',
 	order: 5,
-	when: ContextKeyExpr.and(
-		ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.Stacked),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Right)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
@@ -85,10 +82,7 @@ MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
 	},
 	group: 'navigation',
 	order: 5,
-	when: ContextKeyExpr.and(
-		ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.Stacked),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Left)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
@@ -99,10 +93,7 @@ MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
 	},
 	group: 'navigation',
 	order: 5,
-	when: ContextKeyExpr.and(
-		ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.SideBySide),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Right)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
@@ -113,10 +104,7 @@ MenuRegistry.appendMenuItem(MenuId.AgentSessionsToolbar, {
 	},
 	group: 'navigation',
 	order: 5,
-	when: ContextKeyExpr.and(
-		ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.SideBySide),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Left)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 // --- Sessions Title Toolbar
@@ -129,13 +117,7 @@ MenuRegistry.appendMenuItem(MenuId.ChatViewSessionTitleToolbar, {
 	},
 	group: 'navigation',
 	order: 1,
-	when: ContextKeyExpr.and(
-		ContextKeyExpr.or(
-			ChatContextKeys.agentSessionsViewerVisible.negate(),
-			ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.Stacked),
-		),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Left)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(MenuId.ChatViewSessionTitleToolbar, {
@@ -146,13 +128,7 @@ MenuRegistry.appendMenuItem(MenuId.ChatViewSessionTitleToolbar, {
 	},
 	group: 'navigation',
 	order: 1,
-	when: ContextKeyExpr.and(
-		ContextKeyExpr.or(
-			ChatContextKeys.agentSessionsViewerVisible.negate(),
-			ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.Stacked),
-		),
-		ChatContextKeys.agentSessionsViewerPosition.isEqualTo(AgentSessionsViewerPosition.Right)
-	)
+	when: ContextKeyExpr.false(),
 });
 
 //#endregion

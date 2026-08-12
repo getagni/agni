@@ -21,7 +21,7 @@ import { CLOSE_MOBILE_SIDEBAR_DRAWER_COMMAND_ID } from '../../../../browser/work
 import { EditorsVisibleContext, EditorAreaFocusContext, IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { SessionsCategories } from '../../../../common/categories.js';
 import { UNARCHIVE_SESSION_COMMAND_ID } from '../../../../common/sessionCommands.js';
-import { SessionSupportsDeleteContext, SessionSupportsRenameContext, IsNewChatSessionContext, SessionIsArchivedContext, SessionIsCreatedContext, SessionIsReadContext } from '../../../../common/contextkeys.js';
+import { SessionSupportsDeleteContext, SessionSupportsRenameContext, IsNewChatSessionContext, SessionIsArchivedContext, SessionIsReadContext } from '../../../../common/contextkeys.js';
 import { SessionItemToolbarMenuId, SessionItemContextMenuId, SessionSectionToolbarMenuId, SessionGroupToolbarMenuId, SessionSectionTypeContext, IsSessionPinnedContext, SessionsGrouping, SessionsSorting, ISessionSection, ISessionGroupItem } from './sessionsList.js';
 import { ISession, SessionStatus } from '../../../../services/sessions/common/session.js';
 import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
@@ -234,6 +234,7 @@ MenuRegistry.appendMenuItem(Menus.SidebarSessionsHeader, {
 	icon: Codicon.settings,
 	group: 'navigation',
 	order: 10,
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(Menus.SidebarSessionsHeader, {
@@ -244,6 +245,7 @@ MenuRegistry.appendMenuItem(Menus.SidebarSessionsHeader, {
 	},
 	group: 'navigation',
 	order: 20,
+	when: ContextKeyExpr.false(),
 });
 
 MenuRegistry.appendMenuItem(SessionsViewFilterSubMenu, {
@@ -786,7 +788,7 @@ registerAction2(class ArchiveSessionAction extends Action2 {
 				id: Menus.SessionBarToolbar,
 				group: '1_session',
 				order: 5,
-				when: ContextKeyExpr.and(SessionIsCreatedContext, ContextKeyExpr.equals(SessionIsArchivedContext.key, false)),
+				when: ContextKeyExpr.false(),
 			}]
 		});
 	}
@@ -822,7 +824,7 @@ registerAction2(class UnarchiveSessionAction extends Action2 {
 				id: Menus.SessionBarToolbar,
 				group: 'navigation',
 				order: 5,
-				when: ContextKeyExpr.equals(SessionIsArchivedContext.key, true),
+				when: ContextKeyExpr.false(),
 			}]
 		});
 	}

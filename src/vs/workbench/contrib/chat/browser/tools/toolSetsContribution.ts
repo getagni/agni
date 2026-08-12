@@ -453,7 +453,7 @@ export class ConfigureToolSets extends Action2 {
 			},
 			{
 				id: MenuId.ViewTitle,
-				when: ContextKeyExpr.and(ChatContextKeys.enabled, ContextKeyExpr.equals('view', ChatViewId)),
+				when: ContextKeyExpr.false(),
 				order: 11,
 				group: '2_level'
 			}],
