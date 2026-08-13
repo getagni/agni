@@ -5,6 +5,7 @@
 
 import { IJSONSchema } from '../../../../base/common/jsonSchema.js';
 import { ChatMessageRole, IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
+import { ManageTodoListToolToolId } from '../../chat/common/tools/builtinTools/manageTodoListTool.js';
 import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
 import { ICoreAgentProviderProfile } from './coreAgentProviderProfile.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
@@ -50,6 +51,10 @@ export interface OpenAiChatCompletionParts {
 }
 
 export function getToolOpenAiName(toolId: string, toolReferenceName?: string): string {
+	// Shared chat builtins use their stable tool id (e.g. manage_todo_list), not the short # reference alias (todo).
+	if (toolId === ManageTodoListToolToolId) {
+		return toolId;
+	}
 	return toolReferenceName ?? toolId;
 }
 

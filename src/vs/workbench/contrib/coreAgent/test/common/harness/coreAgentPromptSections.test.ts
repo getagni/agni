@@ -28,4 +28,18 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /read_file.*grep_search/s);
 		assert.match(section, /run_shell/);
 	});
+
+	test('toolUse agent section includes todo tracking guidance', () => {
+		const section = buildToolUseSection({ mode: 'agent' });
+		assert.match(section, /manage_todo_list/);
+		assert.match(section, /three or more distinct steps/);
+		assert.match(section, /complete todoList/);
+		assert.match(section, /same tool batch/);
+	});
+
+	test('toolUse plan section omits todo tracking guidance', () => {
+		const section = buildToolUseSection({ mode: 'plan' });
+		assert.doesNotMatch(section, /todoList/);
+		assert.match(section, /review_plan and ask_questions/);
+	});
 });
