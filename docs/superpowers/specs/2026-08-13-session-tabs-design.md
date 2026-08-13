@@ -31,8 +31,8 @@ Users think in terms of **agent sessions**, not nested chats-within-sessions. To
 - Keep `VisibleSessions` as the ordered **open set** + active session.
 - Force `SessionsPart` to always render **one** `SessionView` bound to the **active** session.
 - Add a **session tab strip** at the top of `SessionsPart` bound to `visibleSessions`.
-- Hide `ChatCompositeBar` (or force `shouldShowChatTabs` false / unmount).
-- Retarget split entry points (`insertAt` left/right, drop-to-split, open-beside) to **open or focus a tab**, never a second pane.
+- Hide `ChatCompositeBar` (or force `shouldShowChatTabs` false / unmount) and always present **`mainChat`**.
+- Retarget split entry points (`insertAt` left/right, drop-to-split, open-beside) to **open or focus a tab** (append if needed; ignore side for layout), never a second pane.
 
 ## UX
 
@@ -53,19 +53,19 @@ Users think in terms of **agent sessions**, not nested chats-within-sessions. To
 ### Components
 
 1. **`SessionTabsBar`** (new, reusing existing composite-bar styling patterns where helpful)  
-   Hosted at the top of `SessionsPart`. One tab per open session in `visibleSessions`. Close + New affordances.
+   Hosted at the top of `SessionsPart`. One tab per **real** open session in `visibleSessions` (skip `undefined` empty slots). Close on each tab + a trailing **New** control. The empty/new-session slot is **not** rendered as a tab; New starts the existing new-session path and focuses that content in the single pane.
 
 2. **`SessionsPart`**  
-   Always a single slot. `updateVisibleSessions` binds only the **active** session into that slot. Never grow the grid for multiple visible sessions.
+   Always a single slot. Bind the **active** session into that slot when set; when active is `undefined` (including after closing the last open tab), show the existing new-session / empty placeholder UI. Never grow the grid for multiple visible sessions.
 
 3. **`VisibleSessions` / `ISessionsService`**  
-   Unchanged role for open set, active, close/remove, and persistence. Tab close uses existing remove APIs; activate uses existing set-active.
+   Unchanged role for open set, active, close/remove, and persistence. Tab close uses existing remove APIs (including fallback when the last tab closes); activate uses existing set-active.
 
 4. **`ChatCompositeBar`**  
-   Not shown. UI always presents the session as a single conversation (main chat path).
+   Not shown. When presenting a session, always bind/show **`mainChat`** (force active chat onto the main chat if needed) so hiding the strip cannot leave the user stuck on a peer/subagent chat with no switcher.
 
 5. **Split / DnD / open-beside callers**  
-   Retarget to open/focus in the open set without creating a second pane. Maximize-in-grid UI hidden or no-op.
+   Retarget to **open or focus** in the open set without creating a second pane. Ignore left/right split placement for layout; if the session is not already open, append it to the open set and activate (or focus-only when opening in background). Maximize-in-grid UI hidden or no-op.
 
 ### Data flow
 
