@@ -61,7 +61,6 @@ import { AgentHostTurnTracker } from './agentHostTurnTracker.js';
 import { AgentHostLocalCommands } from './localCommands/localChatCommand.js';
 import './localCommands/localChatCommands.contribution.js';
 import { SessionPermissionManager } from './sessionPermissions.js';
-import type { ICopilotApiService } from './shared/copilotApiService.js';
 import { stripProxyErrorMarker, toChatErrorMeta, tryParseForwardedChatError } from './shared/forwardedChatError.js';
 import { persistSessionMetadata } from './shared/persistSessionMetadata.js';
 import type { WorktreeIsolation } from './shared/worktreeIsolation.js';
@@ -78,10 +77,6 @@ export interface IAgentSideEffectsOptions {
 	readonly sessionDataService: ISessionDataService;
 	/** Registry that persists host-injected `/rename` and `!command` turns. */
 	readonly localTurns: AgentHostLocalTurns;
-	/** Get the GitHub token used for Copilot utility title generation. */
-	readonly getGitHubCopilotToken?: () => string | undefined;
-	/** CAPI service used for Copilot utility title generation. */
-	readonly copilotApiService?: ICopilotApiService;
 	/**
 	 * Host-owned working-directory resolution hook, awaited before the agent's
 	 * first send so the session's working directory (an isolated worktree created
@@ -179,8 +174,6 @@ export class AgentSideEffects extends Disposable {
 		));
 		this._titleController = this._register(instantiationService.createInstance(AgentHostSessionTitleController, this._stateManager, {
 			sessionDataService: this._options.sessionDataService,
-			getGitHubCopilotToken: this._options.getGitHubCopilotToken,
-			copilotApiService: this._options.copilotApiService,
 		}));
 
 		// Whenever the agents observable changes, publish to root state.
@@ -758,11 +751,7 @@ export class AgentSideEffects extends Disposable {
 		this._tryConsumeNextQueuedMessage(sessionKey);
 		this._options.onTurnComplete(sessionUri);
 
-		// After the first turn completes, refine the auto-generated title using
-		// the full first-turn context (request + response). No-op for later
-		// turns or when the title has since been changed. `sessionKey` may be an
-		// additional chat channel; route it as `chatChannel` so the refinement
-		// targets that chat's title, mirroring `seedTitleFromFirstMessage`.
+		// First-turn title refine used to call Copilot CAPI; it is now a no-op.
 		const titleChatChannel = isAhpChatChannel(sessionKey) && !isDefaultChatUri(sessionKey) ? sessionKey : undefined;
 		this._titleController.refineTitleFromFirstTurn(sessionUri, titleChatChannel);
 
