@@ -36,7 +36,7 @@ import {
 import { OpenAiStreamingToolCallAccumulator } from '../common/openAiChatCompletions.js';
 import { resolveCoreAgentProviderProfile } from '../common/coreAgentProviderProfile.js';
 import { summarizeOpenAiMessagesForLog, summarizeOpenAiToolDefinitionsForLog } from '../common/harness/coreAgentHarnessDebug.js';
-import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, readCustomLlmEnv } from '../../../services/chat/common/coreAgentMode.js';
+import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, readCustomLlmEnv, resolveCoreAgentApiModelId } from '../../../services/chat/common/coreAgentMode.js';
 
 export class CoreAgentLmProvider extends Disposable implements ILanguageModelChatProvider {
 
@@ -106,10 +106,11 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 			openAiMessages.push({ role: 'user', content: '' });
 		}
 
-		const apiModelId = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : (modelId || CORE_AGENT_DEFAULT_MODEL_ID);
+		const rawModelId = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : (modelId || CORE_AGENT_DEFAULT_MODEL_ID);
+		const profile = resolveCoreAgentProviderProfile(rawModelId);
+		const apiModelId = resolveCoreAgentApiModelId(rawModelId, profile.id);
 
 		const requestOptions = getCoreAgentRequestOptions(options);
-		const profile = resolveCoreAgentProviderProfile(apiModelId);
 		const hasTools = (requestOptions?.tools?.length ?? 0) > 0;
 
 		const tryStream = async (stream: boolean): Promise<ILanguageModelChatResponse> => {

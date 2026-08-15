@@ -1,0 +1,29 @@
+---
+description: Require Playwright launch verification for UI-visible changes
+alwaysApply: true
+---
+
+# Verify UI changes with launch + Playwright
+
+When you change code that affects a visible UI surface in Code OSS / Agents (layout, tabs, panes, chat chrome, menus, buttons, CSS that users can see), **do not claim it works until you have launched and checked it**.
+
+## Required loop
+
+1. Ensure the client is built (`npm run watch` already running, or compile the touched paths).
+2. Launch with the repo **launch** skill (`.claude/skills/launch/scripts/launch.sh`):
+   - Main workbench: `"$LAUNCH" --repo <repo>`
+   - Agents window: `"$LAUNCH" --agents --repo <repo>`
+3. Attach `@playwright/cli` with a unique `-s=` session to the returned `cdpPort`.
+4. Assert the change with DOM eval and/or screenshot under `screenshots/`.
+5. Only then say the change is verified. If launch/attach fails, say so — do not skip.
+
+## Pick the right surface
+
+- Chat side panel / agent sessions list → **main workbench** launch (no `--agents`).
+- Sessions part, Agents sidebar, Agents titlebar → **`--agents`**.
+
+## Anti-patterns
+
+- Shipping Agents-window-only fixes while the user is on the Chat view (or the reverse).
+- "Typecheck passed" as a substitute for UI verification.
+- Assuming a prior session still has the new code loaded — relaunch after source changes.

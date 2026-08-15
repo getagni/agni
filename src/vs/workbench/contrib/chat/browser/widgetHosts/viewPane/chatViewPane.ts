@@ -7,7 +7,6 @@ import './media/chatViewPane.css';
 import { $, addDisposableListener, append, EventHelper, EventType, getWindow, setVisibility } from '../../../../../../base/browser/dom.js';
 import { StandardMouseEvent } from '../../../../../../base/browser/mouseEvent.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
-import { Orientation, Sash } from '../../../../../../base/browser/ui/sash/sash.js';
 import { DomScrollableElement } from '../../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
@@ -38,6 +37,7 @@ import { IWorkspaceContextService } from '../../../../../../platform/workspace/c
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { editorBackground } from '../../../../../../platform/theme/common/colorRegistry.js';
 import { ChatViewTitleControl } from './chatViewTitleControl.js';
+import { ChatSessionTabsBar } from './chatSessionTabsBar.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import { IViewPaneOptions, ViewPane } from '../../../../../browser/parts/views/viewPane.js';
@@ -172,7 +172,6 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 			this.viewState.sessionResource = undefined;
 		}
 		this.sessionsViewerVisible = false; // will be updated from layout code
-		this.sessionsViewerSidebarWidth = Math.max(ChatViewPane.SESSIONS_SIDEBAR_MIN_WIDTH, this.viewState.sessionsSidebarWidth ?? ChatViewPane.SESSIONS_SIDEBAR_DEFAULT_WIDTH);
 
 		// Contextkeys
 		this.chatViewLocationContext = ChatContextKeys.panelLocation.bindTo(contextKeyService);
@@ -680,8 +679,6 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 	//#region Sessions Control
 
-	private static readonly SESSIONS_SIDEBAR_MIN_WIDTH = 200;
-	private static readonly SESSIONS_SIDEBAR_SNAP_THRESHOLD = this.SESSIONS_SIDEBAR_MIN_WIDTH / 2; // snap to hide when dragged below half of minimum width
 	private static readonly SESSIONS_SIDEBAR_DEFAULT_WIDTH = 300;
 	private static readonly CHAT_WIDGET_DEFAULT_WIDTH = 300;
 	private static readonly SESSIONS_SIDEBAR_VIEW_MIN_WIDTH = this.CHAT_WIDGET_DEFAULT_WIDTH + this.SESSIONS_SIDEBAR_DEFAULT_WIDTH;
@@ -689,7 +686,6 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 	private sessionsContainer: HTMLElement | undefined;
 	private sessionsTitleContainer: HTMLElement | undefined;
 	private sessionsTitle: HTMLElement | undefined;
-	private sessionsNewButtonContainer: HTMLElement | undefined;
 	private sessionsControlContainer: HTMLElement | undefined;
 	private sessionsControl: AgentSessionsControl | undefined;
 
@@ -697,12 +693,10 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 	private sessionsViewerVisible: boolean;
 	private sessionsViewerOrientation = AgentSessionsViewerOrientation.Stacked;
-	private sessionsViewerOrientationConfiguration: 'stacked' | 'sideBySide' = 'sideBySide';
+	private sessionsViewerOrientationConfiguration: 'stacked' | 'sideBySide' = 'stacked';
 	private sessionsViewerOrientationContext: IContextKey<AgentSessionsViewerOrientation>;
 	private sessionsViewerVisibilityContext: IContextKey<boolean>;
 	private sessionsViewerPositionContext: IContextKey<AgentSessionsViewerPosition>;
-	private sessionsViewerSidebarWidth: number;
-	private sessionsViewerSash: Sash | undefined;
 	private readonly sessionsViewerSashDisposables = this._register(new MutableDisposable<DisposableStore>());
 
 	private createSessionsControl(parent: HTMLElement): AgentSessionsControl {
@@ -733,7 +727,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		}));
 
 		// New Session Button
-		const newSessionButtonContainer = this.sessionsNewButtonContainer = append(sessionsContainer, $('.agent-sessions-new-button-container'));
+		const newSessionButtonContainer = append(sessionsContainer, $('.agent-sessions-new-button-container'));
 		const newSessionButton = this._register(new Button(newSessionButtonContainer, { ...defaultButtonStyles, secondary: true }));
 		newSessionButton.label = localize('newSession', "New Session");
 		this._register(newSessionButton.onDidClick(() => this.commandService.executeCommand(ACTION_ID_NEW_CHAT, this.getActionsContext())));
@@ -883,6 +877,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 	get widget(): ChatWidget { return this._widget; }
 
 	private titleControl: ChatViewTitleControl | undefined;
+	private sessionTabsBar: ChatSessionTabsBar | undefined;
 
 	private createChatControl(parent: HTMLElement): ChatWidget {
 		const chatControlsContainer = append(parent, $('.chat-controls-container'));
@@ -891,6 +886,10 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 		const editorOverflowWidgetsDomNode = this.layoutService.getContainer(getWindow(chatControlsContainer)).appendChild($('.chat-editor-overflow.monaco-editor'));
 		this._register(toDisposable(() => editorOverflowWidgetsDomNode.remove()));
+
+		// Session tabs (replaces side-by-side sessions listing for day-to-day switching)
+		this.sessionTabsBar = this._register(this.instantiationService.createInstance(ChatSessionTabsBar));
+		chatControlsContainer.appendChild(this.sessionTabsBar.element);
 
 		// Chat Title
 		this.createChatTitleControl(chatControlsContainer);
@@ -973,10 +972,11 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 			}
 		}));
 
-		// Track the active chat model and reveal it in the sessions control if side-by-side
+		// Track the active chat model for title + session tabs
 		this._register(chatWidget.onDidChangeViewModel(() => {
 			const model = chatWidget.viewModel?.model;
 			this.titleControl?.update(model);
+			this.sessionTabsBar?.setActiveSession(chatWidget.viewModel?.sessionResource);
 			this._currentSessionResource.set(chatWidget.viewModel?.sessionResource, undefined);
 
 			if (this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked) {
@@ -1216,6 +1216,7 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 		// Update title control
 		this.titleControl?.update(model);
+		this.sessionTabsBar?.setActiveSession(model?.sessionResource);
 
 		// Update the toolbar context with new sessionId
 		this.updateActions();
@@ -1411,9 +1412,10 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 		// Voice bar is now inside the input container, no separate height deduction needed
 
-		// Title Control
+		// Title Control + session tabs
+		const tabsHeight = this.sessionTabsBar?.getHeight() ?? 0;
 		const titleHeight = this.titleControl?.getHeight() ?? 0;
-		remainingHeight -= titleHeight;
+		remainingHeight -= tabsHeight + titleHeight;
 
 		// Sessions Control
 		const { heightReduction, widthReduction } = this.layoutSessionsControl(remainingHeight, remainingWidth);
@@ -1442,156 +1444,47 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		}
 
 		const oldSessionsViewerOrientation = this.sessionsViewerOrientation;
-		let newSessionsViewerOrientation: AgentSessionsViewerOrientation;
-		switch (this.sessionsViewerOrientationConfiguration) {
-			// Stacked
-			case 'stacked':
-				newSessionsViewerOrientation = AgentSessionsViewerOrientation.Stacked;
-				break;
-			// Update orientation based on available width
-			default:
-				newSessionsViewerOrientation = width >= ChatViewPane.SESSIONS_SIDEBAR_VIEW_MIN_WIDTH ? AgentSessionsViewerOrientation.SideBySide : AgentSessionsViewerOrientation.Stacked;
-		}
+		// Permanently disable side-by-side sessions listing. Session tabs at the top
+		// of the chat pane are the day-to-day switcher; stacked only shows the full
+		// sessions list when the chat is empty (new-session state).
+		const newSessionsViewerOrientation = AgentSessionsViewerOrientation.Stacked;
 
 		this.sessionsViewerOrientation = newSessionsViewerOrientation;
 
-		if (newSessionsViewerOrientation === AgentSessionsViewerOrientation.SideBySide) {
-			this.viewPaneContainer.classList.toggle('sessions-control-orientation-sidebyside', true);
-			this.viewPaneContainer.classList.toggle('sessions-control-orientation-stacked', false);
-			this.sessionsViewerOrientationContext.set(AgentSessionsViewerOrientation.SideBySide);
-		} else {
-			this.viewPaneContainer.classList.toggle('sessions-control-orientation-sidebyside', false);
-			this.viewPaneContainer.classList.toggle('sessions-control-orientation-stacked', true);
-			this.sessionsViewerOrientationContext.set(AgentSessionsViewerOrientation.Stacked);
-		}
+		this.viewPaneContainer.classList.toggle('sessions-control-orientation-sidebyside', false);
+		this.viewPaneContainer.classList.toggle('sessions-control-orientation-stacked', true);
+		this.sessionsViewerOrientationContext.set(AgentSessionsViewerOrientation.Stacked);
 
 		if (oldSessionsViewerOrientation !== this.sessionsViewerOrientation) {
-			const updatePromise = this.sessionsControl.update(); // Changing orientation has an impact to grouping, so we need to update
-
-			// Switching to side-by-side, reveal the current session after elements have loaded
-			if (this.sessionsViewerOrientation === AgentSessionsViewerOrientation.SideBySide) {
-				updatePromise.then(didUpdate => {
-					if (!didUpdate) {
-						return;
-					}
-
-					const sessionResource = this._widget?.viewModel?.sessionResource;
-					if (sessionResource) {
-						this.sessionsControl?.reveal(sessionResource);
-					}
-				});
-			}
+			this.sessionsControl.update(); // Changing orientation has an impact to grouping, so we need to update
 		}
 
 		// Ensure visibility is in sync before we layout
 		const { visible: sessionsContainerVisible } = this.updateSessionsControlVisibility();
 
-		// Handle Sash (only visible in side-by-side)
-		if (!sessionsContainerVisible || this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked) {
-			this.sessionsViewerSashDisposables.clear();
-			this.sessionsViewerSash = undefined;
-		} else if (this.sessionsViewerOrientation === AgentSessionsViewerOrientation.SideBySide) {
-			if (!this.sessionsViewerSashDisposables.value && this.viewPaneContainer) {
-				this.createSessionsViewerSash(this.viewPaneContainer, height, width);
-			}
-		}
+		// Handle Sash (side-by-side disabled — never show)
+		this.sessionsViewerSashDisposables.clear();
 
 		if (!sessionsContainerVisible) {
 			return { heightReduction: 0, widthReduction: 0 };
 		}
 
 		let availableSessionsHeight = height - this.sessionsTitleContainer.offsetHeight;
-		if (this.sessionsViewerOrientation === AgentSessionsViewerOrientation.Stacked) {
-			availableSessionsHeight -= Math.max(ChatViewPane.MIN_CHAT_WIDGET_HEIGHT, this._widget?.input?.height.get() ?? 0);
-		} else {
-			availableSessionsHeight -= this.sessionsNewButtonContainer?.offsetHeight ?? 0;
-		}
+		availableSessionsHeight -= Math.max(ChatViewPane.MIN_CHAT_WIDGET_HEIGHT, this._widget?.input?.height.get() ?? 0);
 
-		// Show as sidebar
-		if (this.sessionsViewerOrientation === AgentSessionsViewerOrientation.SideBySide) {
-			const sessionsViewerSidebarWidth = this.computeEffectiveSideBySideSessionsSidebarWidth(width);
+		// Stacked only (side-by-side permanently disabled)
+		this.sessionsControlContainer.style.height = `${availableSessionsHeight}px`;
+		this.sessionsControlContainer.style.width = ``;
+		this.sessionsControl.layout(availableSessionsHeight, width);
 
-			this.sessionsControlContainer.style.height = `${availableSessionsHeight}px`;
-			this.sessionsControlContainer.style.width = `${sessionsViewerSidebarWidth}px`;
-			this.sessionsControl.layout(availableSessionsHeight, sessionsViewerSidebarWidth);
-			this.sessionsViewerSash?.layout();
-
-			heightReduction = 0; // side by side to chat widget
-			widthReduction = this.sessionsContainer.offsetWidth;
-		}
-
-		// Show stacked
-		else {
-			this.sessionsControlContainer.style.height = `${availableSessionsHeight}px`;
-			this.sessionsControlContainer.style.width = ``;
-			this.sessionsControl.layout(availableSessionsHeight, width);
-
-			heightReduction = this.sessionsContainer.offsetHeight;
-			widthReduction = 0; // stacked on top of the chat widget
-		}
+		heightReduction = this.sessionsContainer.offsetHeight;
+		widthReduction = 0;
 
 		return { heightReduction, widthReduction };
 	}
 
-	private computeEffectiveSideBySideSessionsSidebarWidth(width: number, sessionsViewerSidebarWidth = this.sessionsViewerSidebarWidth): number {
-		return Math.max(
-			ChatViewPane.SESSIONS_SIDEBAR_MIN_WIDTH,			// never smaller than min width for side by side sessions
-			Math.min(
-				sessionsViewerSidebarWidth,
-				width - ChatViewPane.CHAT_WIDGET_DEFAULT_WIDTH	// never so wide that chat widget is smaller than default width
-			)
-		);
-	}
-
 	getLastDimensions(orientation: AgentSessionsViewerOrientation): { height: number; width: number } | undefined {
 		return this.lastDimensionsPerOrientation.get(orientation);
-	}
-
-	private createSessionsViewerSash(container: HTMLElement, height: number, width: number): void {
-		const disposables = this.sessionsViewerSashDisposables.value = new DisposableStore();
-
-		const sash = this.sessionsViewerSash = disposables.add(new Sash(container, {
-			getVerticalSashLeft: () => {
-				const sessionsViewerSidebarWidth = this.computeEffectiveSideBySideSessionsSidebarWidth(this.lastDimensions?.width ?? width);
-				const { position } = this.getViewPositionAndLocation();
-				if (position === Position.RIGHT) {
-					return (this.lastDimensions?.width ?? width) - sessionsViewerSidebarWidth;
-				}
-
-				return sessionsViewerSidebarWidth;
-			}
-		}, { orientation: Orientation.VERTICAL }));
-
-		let sashStartWidth: number | undefined;
-		disposables.add(sash.onDidStart(() => sashStartWidth = this.sessionsViewerSidebarWidth));
-		disposables.add(sash.onDidEnd(() => sashStartWidth = undefined));
-
-		disposables.add(sash.onDidChange(e => {
-			if (sashStartWidth === undefined || !this.lastDimensions) {
-				return;
-			}
-
-			const { position } = this.getViewPositionAndLocation();
-			const delta = e.currentX - e.startX;
-			const newWidth = position === Position.RIGHT ? sashStartWidth - delta : sashStartWidth + delta;
-
-			if (newWidth < ChatViewPane.SESSIONS_SIDEBAR_SNAP_THRESHOLD) {
-				this.updateConfiguredSessionsViewerOrientation('stacked'); // snap to stacked when sized small enough
-				return;
-			}
-
-			this.sessionsViewerSidebarWidth = this.computeEffectiveSideBySideSessionsSidebarWidth(this.lastDimensions.width, newWidth);
-			this.viewState.sessionsSidebarWidth = this.sessionsViewerSidebarWidth;
-
-			this.layoutBody(this.lastDimensions.height, this.lastDimensions.width);
-		}));
-
-		disposables.add(sash.onDidReset(() => {
-			this.sessionsViewerSidebarWidth = ChatViewPane.SESSIONS_SIDEBAR_DEFAULT_WIDTH;
-			this.viewState.sessionsSidebarWidth = this.sessionsViewerSidebarWidth;
-
-			this.relayout();
-		}));
 	}
 
 	//#endregion
