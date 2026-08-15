@@ -474,13 +474,6 @@ export class AgentService extends Disposable implements IAgentService {
 			sessionDataService: this._sessionDataService,
 			localTurns: this._localTurns,
 			agents: this._agents,
-			copilotApiService: effectiveCopilotApiService,
-			getGitHubCopilotToken: () => {
-				return this.getAuthToken({
-					resource: this._gitHubEndpointService.getCopilotResource().resource,
-					scopes: this._gitHubEndpointService.getCopilotResource().scopes_supported,
-				});
-			},
 			resolveWorkingDirectoryBeforeSend: params => this._resolveWorkingDirectoryBeforeSend(params),
 			onTurnComplete: async session => {
 				// Refresh the git state for the session.
@@ -1050,10 +1043,8 @@ export class AgentService extends Disposable implements IAgentService {
 				state.customizations = [...initialCustomizations];
 			}
 
-			// Refine the forked session's placeholder `Forked: …` title into one
-			// derived from the inherited chat. Forks seed pre-existing
-			// turns, so the normal first-message/first-turn title generation
-			// never fires for them — this is the fork-time equivalent.
+			// Forks seed pre-existing turns, so first-message title seeding
+			// never fires. Keep the `Forked: …` placeholder (no remote title call).
 			if (sourceTurns.length > 0) {
 				this._sideEffects.generateForkedTitle(summary.resource, undefined, sourceTurns, forkedTitle, sourceTitle);
 			}
@@ -1074,12 +1065,8 @@ export class AgentService extends Disposable implements IAgentService {
 				state.customizations = [...initialCustomizations];
 			}
 
-			// Refine the placeholder title into one generated from the imported
-			// conversation, mirroring forks. Imports seed pre-existing turns, so
-			// the normal first-message title generation never fires; without this
-			// the session would keep showing the raw first-message clip while
-			// sibling sessions show clean generated titles — making imports look
-			// like a different kind of session.
+			// Imports seed pre-existing turns, so first-message title seeding
+			// never fires. Keep the imported placeholder title (no remote title call).
 			if (importedTurns.length > 0) {
 				this._sideEffects.generateForkedTitle(summary.resource, undefined, importedTurns, importedTitle);
 			}
@@ -1215,10 +1202,8 @@ export class AgentService extends Disposable implements IAgentService {
 			this._markPeerChatBacking(createResult.backingSession, chat);
 		}
 
-		// Refine the forked chat's placeholder `Forked: …` title into one
-		// derived from the inherited chat. Forks seed pre-existing
-		// turns, so the normal first-message/first-turn title generation never
-		// fires for them — this is the fork-time equivalent.
+		// Forks seed pre-existing turns, so first-message title seeding never
+		// fires. Keep the `Forked: …` placeholder (no remote title call).
 		if (forkedTurns && forkedTurns.length > 0 && forkedTitle !== undefined) {
 			this._sideEffects.generateForkedTitle(sessionKey, chat.toString(), forkedTurns, forkedTitle, forkedSourceTitle);
 		}
