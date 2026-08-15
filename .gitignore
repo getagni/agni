@@ -36,6 +36,7 @@ test/componentFixtures/.screenshots/*
 dist
 .playwright-cli
 .playwright-mcp
+.superpowers/
 .claude/
 .agents/agents/*.local.md
 .github/agents/*.local.md

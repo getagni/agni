@@ -10,20 +10,37 @@ When you change code that affects a visible UI surface in Code OSS / Agents (lay
 ## Required loop
 
 1. Ensure the client is built (`npm run watch` already running, or compile the touched paths).
-2. Launch with the repo **launch** skill (`.claude/skills/launch/scripts/launch.sh`):
-   - Main workbench: `"$LAUNCH" --repo <repo>`
-   - Agents window: `"$LAUNCH" --agents --repo <repo>`
-3. Attach `@playwright/cli` with a unique `-s=` session to the returned `cdpPort`.
-4. Assert the change with DOM eval and/or screenshot under `screenshots/`.
-5. Only then say the change is verified. If launch/attach fails, say so — do not skip.
+2. Launch with the repo **launch** skill — pass automation flags **after** `--` (do **not** bake these into `launch.sh`):
+   ```bash
+   LAUNCH=".claude/skills/launch/scripts/launch.sh"
+   READY=".claude/skills/launch/scripts/ready-workbench.sh"
+   # Main workbench (Chat panel / session tabs):
+   INFO=$("$LAUNCH" --repo <repo> -- --disable-workspace-trust --skip-welcome --skip-release-notes /path/to/workspace)
+   # Agents window only when testing that surface:
+   # INFO=$("$LAUNCH" --agents --repo <repo> -- --disable-workspace-trust --skip-welcome --skip-release-notes)
+   CDP=$(jq -r .cdpPort <<<"$INFO")
+   ```
+   Why those flags:
+   - `--skip-welcome` — blocks the experimental onboarding overlay (`.onboarding-a-overlay`) that intercepts all clicks
+   - `--disable-workspace-trust` — skips the trust modal on folder open
+   - `--skip-release-notes` — keeps focus off the release notes editor
+3. Attach `@playwright/cli` with a unique `-s=` session to the returned `cdpPort`. Export `PW_SESSION` and `TMPDIR=/tmp`.
+4. Run **`$READY`** (or `ensureWorkbenchReady` + `ensureChatReady` from `playwrightHelpers.mts`) before any click/paste:
+   - dismisses “Continue without Signing In” / tip dialogs
+   - opens Chat only if the input is not already visible (⌃⌘I **toggles** — never press blindly)
+   - focuses Monaco via `.native-edit-context` click (not `fill`/`type`)
+5. Assert the change with DOM eval and/or screenshot under `screenshots/`.
+6. Only then say the change is verified. If launch/attach fails, say so — do not skip.
 
 ## Pick the right surface
 
-- Chat side panel / agent sessions list → **main workbench** launch (no `--agents`).
-- Sessions part, Agents sidebar, Agents titlebar → **`--agents`**.
+- Chat side panel / agent sessions list / Chat session tabs → **main workbench** (no `--agents`).
+- Sessions part, Agents sidebar, Agents titlebar → **`--agents`** (then `"$READY" --agents`).
 
 ## Anti-patterns
 
 - Shipping Agents-window-only fixes while the user is on the Chat view (or the reverse).
 - "Typecheck passed" as a substitute for UI verification.
 - Assuming a prior session still has the new code loaded — relaunch after source changes.
+- Pasting into chat before `$READY` / while an onboarding overlay is visible.
+- Pressing ⌃⌘I when chat is already open (closes the panel).
