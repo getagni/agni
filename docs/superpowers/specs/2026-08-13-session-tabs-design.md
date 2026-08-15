@@ -25,3 +25,5 @@ In the regular Chat view, agent sessions appear in a **side-by-side** list that 
 - Force `AgentSessionsViewerOrientation.Stacked` in `ChatViewPane.layoutSessionsControl`.
 - Default `chat.viewSessions.orientation` to `stacked`.
 - Add `ChatSessionTabsBar` in the chat controls container (above title/widget).
+
+Visual companion mockups from the original brainstorm live in `docs/superpowers/brainstorm/` (not `.superpowers/`).

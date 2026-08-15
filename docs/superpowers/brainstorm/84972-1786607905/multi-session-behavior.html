@@ -1,0 +1,52 @@
+<h2>How should multiple open sessions work?</h2>
+<p class="subtitle">Side-by-side panes go away either way — this is about the tab strip</p>
+
+<div class="cards">
+	<div class="card" data-choice="browser-tabs" onclick="toggleSelect(this)">
+		<div class="card-image">
+			<div class="mockup" style="margin:0;border:none;box-shadow:none">
+				<div class="mockup-body" style="padding:12px;background:#1e1e1e;color:#ccc;font-size:11px">
+					<div style="display:flex;gap:4px;border-bottom:1px solid #444;padding-bottom:8px;margin-bottom:10px;align-items:center">
+						<div style="padding:4px 10px;background:#333;border-radius:4px;color:#fff;display:flex;gap:6px;align-items:center">
+							<span>Fix login bug</span><span style="opacity:0.5">×</span>
+						</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px;display:flex;gap:6px;align-items:center">
+							<span>Add tests</span><span style="opacity:0.5">×</span>
+						</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px;display:flex;gap:6px;align-items:center">
+							<span>Refactor API</span><span style="opacity:0.5">×</span>
+						</div>
+						<div style="padding:4px 8px;opacity:0.6">+</div>
+					</div>
+					<div style="height:90px;background:#252525;border-radius:4px;display:flex;align-items:center;justify-content:center">
+						Active session only (full width)
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="card-body">
+			<h3>A — Browser-like tabs</h3>
+			<p>Keep several sessions open as tabs. Click a tab to switch. Close a tab to dismiss it from the strip. Sidebar still lists history.</p>
+		</div>
+	</div>
+
+	<div class="card" data-choice="single-active" onclick="toggleSelect(this)">
+		<div class="card-image">
+			<div class="mockup" style="margin:0;border:none;box-shadow:none">
+				<div class="mockup-body" style="padding:12px;background:#1e1e1e;color:#ccc;font-size:11px">
+					<div style="display:flex;gap:4px;border-bottom:1px solid #444;padding-bottom:8px;margin-bottom:10px;align-items:center">
+						<div style="padding:4px 10px;background:#333;border-radius:4px;color:#fff">Fix login bug</div>
+						<div style="padding:4px 8px;opacity:0.6">+</div>
+					</div>
+					<div style="height:90px;background:#252525;border-radius:4px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px">
+						Only one session open.<br/>Opening another replaces this one.
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="card-body">
+			<h3>B — Single active session</h3>
+			<p>At most one session open in the main pane. Opening from the sidebar replaces it. Tabs strip is mostly just the current title (+ new).</p>
+		</div>
+	</div>
+</div>

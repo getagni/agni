@@ -39,6 +39,8 @@ This skill provides a launcher that creates a throwaway temp profile, picks free
 
 > The launcher always sets `files.simpleDialog.enable: true` in the launched profile's `User/settings.json`. This is required for automation: VS Code's native OS file dialogs cannot be driven via `@playwright/cli` over CDP and are completely unreachable over SSH on headless macOS. The simple (quick-input) dialog can be navigated with `press` and clipboard paste. The override is per-launch and only affects throwaway profiles.
 
+> **Playwright / smoke launches** should pass `--disable-workspace-trust --skip-welcome --skip-release-notes` **after** `--` (see `DEFAULT_AUTOMATION_CODE_ARGS` in `scripts/playwrightHelpers.mts` and `.cursor/rules/playwright-launch-verify.mdc`). These are intentionally **not** baked into `launch.sh`. After attach, run `scripts/ready-workbench.sh` (or `ensureWorkbenchReady` + `ensureChatReady`) before pasting into chat.
+
 ## Launch
 
 The launcher script lives next to this SKILL.md at `scripts/launch.sh`. Resolve it relative to wherever this skill file is installed - do not hardcode an absolute path.
@@ -156,6 +158,16 @@ npx @playwright/cli -s=$PW_SESSION snapshot
 If a target looks stale after relaunching, run `npx @playwright/cli -s=$PW_SESSION close`, attach again with `$CDP`, and re-check `tab-list`.
 
 ### Focusing the chat input (works on Code OSS, including the Agents window)
+
+After attach, prefer the ready helper (dismisses login/onboarding, opens Chat only if needed, focuses Monaco):
+
+```bash
+export PW_SESSION TMPDIR=/tmp
+"$LAUNCH_DIR/scripts/ready-workbench.sh"          # main workbench Chat
+# "$LAUNCH_DIR/scripts/ready-workbench.sh" --agents  # Agents window
+```
+
+Or press Open Chat only when the panel is hidden (⌃⌘I **toggles** — pressing again closes it):
 
 ```bash
 # macOS
