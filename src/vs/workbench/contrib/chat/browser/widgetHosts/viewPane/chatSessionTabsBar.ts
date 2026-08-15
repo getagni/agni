@@ -17,11 +17,39 @@ import { IAgentSessionsService } from '../../agentSessions/agentSessionsService.
 import { openSession } from '../../agentSessions/agentSessionsOpener.js';
 import { ACTION_ID_NEW_CHAT } from '../../actions/chatActions.js';
 import { isEqual } from '../../../../../../base/common/resources.js';
+import { truncate } from '../../../../../../base/common/strings.js';
+import { ChatEditorTitleMaxLength } from '../../../common/constants.js';
 
-const MAX_TABS = 12;
+export const CHAT_SESSION_TAB_MAX = 12;
 
-function sessionSortTime(session: IAgentSession): number {
-	return session.timing.lastRequestEnded ?? session.timing.created ?? 0;
+export interface IChatSessionTabSortable {
+	isArchived(): boolean;
+	timing: { created?: number; lastRequestEnded?: number };
+}
+
+export function getChatSessionTabLabel(label: string | undefined, untitled = localize('chatSessionTabs.untitled', "Chat")): string {
+	const firstLine = (label ?? '').split('\n')[0].trim();
+	if (!firstLine) {
+		return untitled;
+	}
+	return truncate(firstLine, ChatEditorTitleMaxLength);
+}
+
+export function sessionTabCreatedTime(session: IChatSessionTabSortable): number {
+	return session.timing.created ?? session.timing.lastRequestEnded ?? 0;
+}
+
+/** Oldest on the left, newest on the right. Caps to the most recently created tabs. */
+export function selectSessionsForTabs<T extends IChatSessionTabSortable>(sessions: readonly T[], maxTabs = CHAT_SESSION_TAB_MAX): T[] {
+	return sessions
+		.filter(s => !s.isArchived())
+		.sort((a, b) => sessionTabCreatedTime(a) - sessionTabCreatedTime(b))
+		.slice(-maxTabs);
+}
+
+/** Empty/untitled chats are omitted from the sessions model until they have a request. */
+export function shouldAppendUntitledActiveTab(listedResources: readonly URI[], active: URI | undefined): boolean {
+	return !!active && !listedResources.some(resource => isEqual(resource, active));
 }
 
 /**
@@ -78,28 +106,53 @@ export class ChatSessionTabsBar extends Disposable {
 		this._tabDisposables.clear();
 		clearNode(this._tabsRow);
 
-		const sessions = this.agentSessionsService.model.sessions
-			.filter(s => !s.isArchived())
-			.sort((a, b) => sessionSortTime(b) - sessionSortTime(a))
-			.slice(0, MAX_TABS);
+		const sessions = selectSessionsForTabs(this.agentSessionsService.model.sessions);
+		const listedResources = sessions.map(session => session.resource);
+		const appendUntitled = shouldAppendUntitledActiveTab(listedResources, this._activeResource);
 
-		const hasSessions = sessions.length > 0;
-		this.element.style.display = hasSessions ? '' : 'none';
-		if (!hasSessions) {
+		const hasTabs = sessions.length > 0 || appendUntitled;
+		this.element.style.display = hasTabs ? '' : 'none';
+		if (!hasTabs) {
 			return;
 		}
 
+		let activeTab: HTMLElement | undefined;
 		for (const session of sessions) {
-			this._createTab(session);
+			const tab = this._createTab(session);
+			if (tab.classList.contains('active')) {
+				activeTab = tab;
+			}
 		}
+		if (appendUntitled && this._activeResource) {
+			activeTab = this._createUntitledTab(this._activeResource);
+		}
+		activeTab?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 	}
 
-	private _createTab(session: IAgentSession): void {
+	private _createUntitledTab(resource: URI): HTMLButtonElement {
+		const label = localize('chatSessionTabs.newChatTab', "New Chat");
+		const tab = append(this._tabsRow, $('button.chat-session-tabs-tab.untitled')) as HTMLButtonElement;
+		tab.type = 'button';
+		tab.setAttribute('role', 'tab');
+		tab.textContent = label;
+		tab.title = label;
+		tab.setAttribute('aria-label', label);
+		tab.classList.add('active');
+		tab.setAttribute('aria-selected', 'true');
+		this._tabDisposables.add(addDisposableListener(tab, EventType.CLICK, () => {
+			this.setActiveSession(resource);
+		}));
+		return tab;
+	}
+
+	private _createTab(session: IAgentSession): HTMLButtonElement {
 		const tab = append(this._tabsRow, $('button.chat-session-tabs-tab')) as HTMLButtonElement;
 		tab.type = 'button';
 		tab.setAttribute('role', 'tab');
-		tab.textContent = session.label || localize('chatSessionTabs.untitled', "Chat");
-		tab.title = session.label;
+		const fullLabel = session.label?.trim() || localize('chatSessionTabs.untitled', "Chat");
+		tab.textContent = getChatSessionTabLabel(session.label);
+		tab.title = fullLabel;
+		tab.setAttribute('aria-label', fullLabel);
 		const active = !!this._activeResource && isEqual(this._activeResource, session.resource);
 		tab.classList.toggle('active', active);
 		tab.setAttribute('aria-selected', String(active));
@@ -107,5 +160,6 @@ export class ChatSessionTabsBar extends Disposable {
 		this._tabDisposables.add(addDisposableListener(tab, EventType.CLICK, () => {
 			void this.instantiationService.invokeFunction(openSession, session);
 		}));
+		return tab;
 	}
 }
