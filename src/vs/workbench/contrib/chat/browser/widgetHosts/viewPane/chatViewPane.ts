@@ -365,6 +365,12 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 
 	private createControls(parent: HTMLElement): void {
 
+		// Session tabs sit at the top of the Chat pane so the stacked empty-state
+		// sessions list cannot push them down next to the input.
+		this.sessionTabsBar = this._register(this.instantiationService.createInstance(ChatSessionTabsBar));
+		parent.appendChild(this.sessionTabsBar.element);
+		this._register(this.sessionTabsBar.onDidChangeHeight(() => this.relayout()));
+
 		// Sessions Control
 		const sessionsControl = this.createSessionsControl(parent);
 
@@ -887,11 +893,6 @@ export class ChatViewPane extends ViewPane implements IViewWelcomeDelegate {
 		const editorOverflowWidgetsDomNode = this.layoutService.getContainer(getWindow(chatControlsContainer)).appendChild($('.chat-editor-overflow.monaco-editor'));
 		this._register(toDisposable(() => editorOverflowWidgetsDomNode.remove()));
 
-		// Session tabs (replaces side-by-side sessions listing for day-to-day switching)
-		this.sessionTabsBar = this._register(this.instantiationService.createInstance(ChatSessionTabsBar));
-		chatControlsContainer.appendChild(this.sessionTabsBar.element);
-
-		// Chat Title
 		this.createChatTitleControl(chatControlsContainer);
 
 		// Chat Widget
