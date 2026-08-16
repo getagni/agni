@@ -4,17 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { VSBuffer } from '../../../../../../base/common/buffer.js';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
-import { FileOperationError, FileOperationResult, IFileService } from '../../../../../../platform/files/common/files.js';
 import { ChatModeKind } from '../../../../chat/common/constants.js';
 import { IChatResponsePart, ILanguageModelChatMetadata, ILanguageModelChatResponse } from '../../../../chat/common/languageModels.js';
 import { IToolData, IToolImpl, IToolInvocation, IToolResult } from '../../../../chat/common/tools/languageModelToolsService.js';
 import { MockLanguageModelToolsService } from '../../../../chat/test/common/tools/mockLanguageModelToolsService.js';
 import { CoreAgentHarness } from '../../../common/harness/coreAgentHarness.js';
-import { CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY } from '../../../common/harness/prompts/coreAgentPromptShared.js';
 import { CoreAgentGrepSearchToolData, parseGrepSearchParams } from '../../../common/tools/grepSearchTool.js';
 import { CoreAgentReadFileToolData } from '../../../common/tools/readFileTool.js';
 
@@ -74,7 +71,6 @@ suite('CoreAgentHarness', () => {
 				}),
 			} as any,
 			{ getWorkspace: () => ({ folders: [] }) } as any,
-			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
@@ -130,7 +126,6 @@ suite('CoreAgentHarness', () => {
 				}),
 			} as any,
 			{ getWorkspace: () => ({ folders: [] }) } as any,
-			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
@@ -174,7 +169,6 @@ suite('CoreAgentHarness', () => {
 				}),
 			} as any,
 			{ getWorkspace: () => ({ folders: [] }) } as any,
-			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
@@ -191,60 +185,7 @@ suite('CoreAgentHarness', () => {
 
 		assert.strictEqual(callCount, 3);
 	});
-
-	test('run appends loaded AGENTS.md to the system prompt', async () => {
-		let systemPrompt = '';
-		/* eslint-disable local/code-no-any-casts */
-		const harness = new CoreAgentHarness(
-			{
-				sendChatRequest: async (_id: unknown, _ext: unknown, messages: { role: number; content: { type: string; value: string }[] }[]) => {
-					systemPrompt = messages[0]?.content[0]?.value ?? '';
-					return createMockResponse([{ type: 'text', value: 'Done.' }]);
-				},
-				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
-			} as any,
-			testDisposables.add(new MockLanguageModelToolsService()),
-			{
-				getSession: () => ({
-					getRequests: () => [{ id: 'req-1', modeInfo: { kind: ChatModeKind.Agent } }],
-				}),
-			} as any,
-			{
-				getWorkspace: () => ({
-					folders: [{ name: 'vscode', uri: URI.file('/ws') }],
-				}),
-			} as any,
-			{
-				readFile: async () => ({ value: VSBuffer.fromString('Use the launch skill.') }),
-			} as IFileService,
-			{ error: () => { }, warn: () => { } } as any,
-		);
-		/* eslint-enable local/code-no-any-casts */
-
-		await harness.run({
-			sessionResource: URI.parse('chat:/session'),
-			requestId: 'req-1',
-			agentId: 'core-agent.hello',
-			message: 'hello',
-			variables: { variables: [] },
-			/* eslint-disable-next-line local/code-no-any-casts */
-			location: 0 as any,
-		}, () => { }, [], CancellationToken.None);
-
-		assert.match(systemPrompt, /# Workspace agent instructions \(AGENTS\.md\)/);
-		assert.match(systemPrompt, /Use the launch skill\./);
-		const boundary = systemPrompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
-		assert.ok(systemPrompt.indexOf('Use the launch skill.') > boundary);
-	});
 });
-
-function missingAgentsMdFileService(): IFileService {
-	return {
-		readFile: async () => {
-			throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
-		},
-	} as IFileService;
-}
 
 function createMockResponse(parts: IChatResponsePart[]): ILanguageModelChatResponse {
 	async function* stream() {

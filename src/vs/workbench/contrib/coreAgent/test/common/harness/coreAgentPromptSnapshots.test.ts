@@ -7,7 +7,6 @@ import { URI } from '../../../../../../base/common/uri.js';
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
-import { formatWorkspaceAgentsMdSection } from '../../../common/harness/coreAgentAgentsMd.js';
 import { CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY, buildCoreAgentPromptContext } from '../../../common/harness/prompts/coreAgentPromptShared.js';
 import { buildCoreAgentAgentModePrompt } from '../../../common/harness/prompts/coreAgentAgentModePrompt.js';
 import { buildCoreAgentPlanModePrompt } from '../../../common/harness/prompts/coreAgentPlanModePrompt.js';
@@ -39,39 +38,5 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.match(prompt, /# Plan output/);
 		assert.match(prompt, /Implementation steps/);
 		assert.doesNotMatch(prompt, /# Executing actions with care/);
-	});
-
-	test('agent prompt keeps workspace instructions static and AGENTS.md after the boundary', () => {
-		const context = {
-			...buildCoreAgentPromptContext(workspaceService, undefined),
-			agentsMdSection: formatWorkspaceAgentsMdSection([
-				{ folderName: 'vscode', content: 'Always use scripts/test.sh.' },
-			]),
-		};
-		const prompt = buildCoreAgentAgentModePrompt(context);
-		const idx = prompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
-		assert.ok(prompt.indexOf('# Workspace instructions') < idx);
-		assert.ok(prompt.indexOf('# Workspace agent instructions (AGENTS.md)') > idx);
-		assert.ok(prompt.indexOf('Always use scripts/test.sh.') > prompt.indexOf('Workspace folders'));
-	});
-
-	test('plan prompt includes AGENTS.md after the boundary when provided', () => {
-		const context = {
-			...buildCoreAgentPromptContext(workspaceService, undefined),
-			agentsMdSection: formatWorkspaceAgentsMdSection([
-				{ folderName: 'vscode', content: 'Plan against AGENTS.md.' },
-			]),
-		};
-		const prompt = buildCoreAgentPlanModePrompt(context);
-		const idx = prompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
-		assert.ok(prompt.indexOf('# Workspace instructions') < idx);
-		assert.ok(prompt.indexOf('Plan against AGENTS.md.') > idx);
-	});
-
-	test('omits AGENTS.md section when none was loaded', () => {
-		const context = buildCoreAgentPromptContext(workspaceService, undefined);
-		const prompt = buildCoreAgentAgentModePrompt(context);
-		assert.doesNotMatch(prompt, /# Workspace agent instructions \(AGENTS\.md\)/);
-		assert.match(prompt, /# Workspace instructions/);
 	});
 });

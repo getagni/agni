@@ -258,6 +258,7 @@ export const tocData: ITOCEntry<string> = {
 						'chat.agentSkillsLocations',
 						'chat.hookFilesLocations',
 						'chat.promptFilesRecommendations',
+						'chat.useAgentsMdFile',
 						'chat.useNestedAgentsMdFiles',
 						'chat.useAgentSkills',
 						'chat.experimental.useSkillAdherencePrompt',

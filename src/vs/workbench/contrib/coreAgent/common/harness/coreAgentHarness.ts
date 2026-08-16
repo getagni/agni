@@ -6,7 +6,6 @@
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { localize } from '../../../../../nls.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { nullExtensionDescription } from '../../../../services/extensions/common/extensions.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -29,7 +28,6 @@ import {
 	isBuildFromPlanRequest,
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
-import { formatWorkspaceAgentsMdSection, loadWorkspaceAgentsMd } from './coreAgentAgentsMd.js';
 import { CoreAgentHarnessMode, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions } from './coreAgentHarnessTypes.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
 import { normalizeToolParameters } from '../tools/coreAgentToolUtils.js';
@@ -50,7 +48,6 @@ export class CoreAgentHarness {
 		@ILanguageModelToolsService private readonly _languageModelToolsService: ILanguageModelToolsService,
 		@IChatService private readonly _chatService: IChatService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
-		@IFileService private readonly _fileService: IFileService,
 		@ILogService private readonly _logService: ILogService,
 	) { }
 
@@ -86,21 +83,7 @@ export class CoreAgentHarness {
 			this._logService.warn(`[CoreAgent] No tools resolved for mode ${mode}; model will not receive tool schemas.`);
 		}
 
-		const agentsMdSection = formatWorkspaceAgentsMdSection(
-			await loadWorkspaceAgentsMd(
-				this._fileService,
-				this._workspaceContextService.getWorkspace().folders,
-				this._logService,
-				token,
-			),
-		);
-		const systemPrompt = buildCoreAgentSystemPrompt(
-			mode,
-			this._workspaceContextService,
-			request.workingDirectory,
-			planContext,
-			agentsMdSection,
-		);
+		const systemPrompt = buildCoreAgentSystemPrompt(mode, this._workspaceContextService, request.workingDirectory, planContext);
 		const messages: IChatMessage[] = [
 			{
 				role: ChatMessageRole.System,

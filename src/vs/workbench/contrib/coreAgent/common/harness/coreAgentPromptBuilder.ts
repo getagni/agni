@@ -37,9 +37,8 @@ export function buildCoreAgentSystemPrompt(
 	workspaceService: IWorkspaceContextService,
 	workingDirectory: URI | undefined,
 	planContext?: string,
-	agentsMdSection?: string,
 ): string {
-	const context = { ...buildCoreAgentPromptContext(workspaceService, workingDirectory, planContext), agentsMdSection };
+	const context = buildCoreAgentPromptContext(workspaceService, workingDirectory, planContext);
 
 	switch (mode) {
 		case CoreAgentHarnessMode.Plan:

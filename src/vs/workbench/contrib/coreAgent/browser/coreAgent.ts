@@ -6,11 +6,15 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
+import { IRequestService } from '../../../../platform/request/common/request.js';
 import { ChatAgentLocation, ChatModeKind } from '../../chat/common/constants.js';
 import { IChatAgentHistoryEntry, IChatAgentImplementation, IChatAgentRequest, IChatAgentResult } from '../../chat/common/participants/chatAgents.js';
 import { IChatProgress } from '../../chat/common/chatService/chatService.js';
 import { nullExtensionDescription } from '../../../services/extensions/common/extensions.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { readCustomLlmEnv } from '../../../services/chat/common/coreAgentMode.js';
+import { generateCoreAgentChatTitle, requestCoreAgentChatTitle } from '../common/coreAgentChatTitle.js';
 import { CoreAgentHarness } from '../common/harness/coreAgentHarness.js';
 import { CORE_AGENT_HELLO_AGENT_ID } from '../common/coreAgentConstants.js';
 
@@ -20,6 +24,8 @@ export class CoreAgent extends Disposable implements IChatAgentImplementation {
 
 	constructor(
 		@IInstantiationService instantiationService: IInstantiationService,
+		@IRequestService private readonly _requestService: IRequestService,
+		@ILogService private readonly _logService: ILogService,
 	) {
 		super();
 		this._harness = instantiationService.createInstance(CoreAgentHarness);
@@ -27,6 +33,24 @@ export class CoreAgent extends Disposable implements IChatAgentImplementation {
 
 	async invoke(request: IChatAgentRequest, progress: (parts: IChatProgress[]) => void, history: IChatAgentHistoryEntry[], token: CancellationToken): Promise<IChatAgentResult> {
 		return this._harness.run(request, progress, history, token);
+	}
+
+	async provideChatTitle(history: IChatAgentHistoryEntry[], token: CancellationToken): Promise<string | undefined> {
+		const { url, token: apiToken } = readCustomLlmEnv();
+		if (!url || !apiToken) {
+			return undefined;
+		}
+		try {
+			return await generateCoreAgentChatTitle(history, (messages, completeToken) => requestCoreAgentChatTitle(
+				this._requestService,
+				{ url, token: apiToken },
+				messages,
+				completeToken,
+			), token);
+		} catch (err) {
+			this._logService.warn('[CoreAgent] Chat title generation failed', err);
+			return undefined;
+		}
 	}
 }
 

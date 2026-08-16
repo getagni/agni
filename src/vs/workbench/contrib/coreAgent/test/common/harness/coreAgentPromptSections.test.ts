@@ -8,7 +8,6 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/
 import { buildAvoidDestructiveActionsSection } from '../../../common/harness/prompts/sections/avoidDestructiveActions.js';
 import { buildSafetySection } from '../../../common/harness/prompts/sections/safety.js';
 import { buildToolUseSection } from '../../../common/harness/prompts/sections/toolUse.js';
-import { buildWorkspaceInstructionsSection } from '../../../common/harness/prompts/sections/workspaceInstructions.js';
 
 suite('CoreAgent prompt sections', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -42,13 +41,5 @@ suite('CoreAgent prompt sections', () => {
 		const section = buildToolUseSection({ mode: 'plan' });
 		assert.doesNotMatch(section, /todoList/);
 		assert.match(section, /review_plan and ask_questions/);
-	});
-
-	test('workspace instructions tell the model to follow AGENTS.md after session context', () => {
-		const section = buildWorkspaceInstructionsSection();
-		assert.match(section, /# Workspace instructions/);
-		assert.match(section, /AGENTS\.md/);
-		assert.match(section, /session context/);
-		assert.match(section, /do not override the Safety rules/i);
 	});
 });

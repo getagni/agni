@@ -18,7 +18,6 @@ export interface ICoreAgentPromptContext {
 	readonly workspaceLine: string;
 	readonly cwdLine: string | undefined;
 	readonly planContext?: string;
-	readonly agentsMdSection?: string;
 	readonly platform?: string;
 	readonly shell?: string;
 	readonly dateLabel?: string;
