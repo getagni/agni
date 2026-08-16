@@ -15,7 +15,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -287,8 +287,38 @@ export function openModePicker(session: PlaywrightSession): boolean {
 	}
 }
 
-export function screenshot(session: PlaywrightSession, filePath: string): void {
+const screenshotsToDelete = new Set<string>();
+let screenshotCleanupRegistered = false;
+
+function registerScreenshotCleanup(): void {
+	if (screenshotCleanupRegistered) {
+		return;
+	}
+	screenshotCleanupRegistered = true;
+	process.on('exit', () => {
+		deleteTakenScreenshots();
+	});
+}
+
+/** Delete screenshots captured without `{ persist: true }`. Safe to call repeatedly. */
+export function deleteTakenScreenshots(): void {
+	for (const filePath of screenshotsToDelete) {
+		try {
+			unlinkSync(filePath);
+		} catch {
+			// already gone
+		}
+	}
+	screenshotsToDelete.clear();
+}
+
+export function screenshot(session: PlaywrightSession, filePath: string, options?: { persist?: boolean }): void {
 	runPlaywright(session, ['screenshot', `--filename=${filePath}`]);
+	if (options?.persist) {
+		return;
+	}
+	screenshotsToDelete.add(path.resolve(filePath));
+	registerScreenshotCleanup();
 }
 
 export function closeSession(session: PlaywrightSession): void {
@@ -297,6 +327,7 @@ export function closeSession(session: PlaywrightSession): void {
 	} catch {
 		// best effort
 	}
+	deleteTakenScreenshots();
 }
 
 /** Write playwright snapshot output for debugging a flaky selector. */

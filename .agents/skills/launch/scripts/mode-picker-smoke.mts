@@ -227,7 +227,7 @@ async function dumpDebugArtifacts(modes: string[]): Promise<void> {
 // --- artifacts & cleanup -----------------------------------------------------
 
 async function shot(name: string): Promise<void> {
-	screenshot(pw, path.join(screenshotsDir, name));
+	screenshot(pw, path.join(screenshotsDir, name), { persist: true });
 }
 
 async function writeSummary(summary: Summary): Promise<void> {
