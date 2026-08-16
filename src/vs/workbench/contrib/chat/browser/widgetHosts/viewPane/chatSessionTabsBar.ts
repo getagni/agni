@@ -5,26 +5,38 @@
 
 import './media/chatSessionTabsBar.css';
 import { $, addDisposableListener, append, clearNode, EventType } from '../../../../../../base/browser/dom.js';
-import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { Emitter } from '../../../../../../base/common/event.js';
+import { Disposable, DisposableResourceMap, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { ResourceMap, ResourceSet } from '../../../../../../base/common/map.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { localize } from '../../../../../../nls.js';
-import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { Codicon } from '../../../../../../base/common/codicons.js';
 import { ThemeIcon } from '../../../../../../base/common/themables.js';
-import { IAgentSession } from '../../agentSessions/agentSessionsModel.js';
 import { IAgentSessionsService } from '../../agentSessions/agentSessionsService.js';
-import { openSession } from '../../agentSessions/agentSessionsOpener.js';
 import { ACTION_ID_NEW_CHAT } from '../../actions/chatActions.js';
 import { isEqual } from '../../../../../../base/common/resources.js';
 import { truncate } from '../../../../../../base/common/strings.js';
 import { ChatEditorTitleMaxLength } from '../../../common/constants.js';
+import { IChatModelReference, IChatService } from '../../../common/chatService/chatService.js';
+import { ChatViewPaneTarget, IChatWidgetService } from '../../chat.js';
 
 export const CHAT_SESSION_TAB_MAX = 12;
 
 export interface IChatSessionTabSortable {
 	isArchived(): boolean;
 	timing: { created?: number; lastRequestEnded?: number };
+}
+
+export interface IChatSessionTabSource extends IChatSessionTabSortable {
+	readonly resource: URI;
+	readonly label?: string;
+}
+
+export interface IChatSessionTabItem {
+	readonly resource: URI;
+	readonly label: string;
+	readonly untitled: boolean;
 }
 
 export function getChatSessionTabLabel(label: string | undefined, untitled = localize('chatSessionTabs.untitled', "Chat")): string {
@@ -39,17 +51,87 @@ export function sessionTabCreatedTime(session: IChatSessionTabSortable): number 
 	return session.timing.created ?? session.timing.lastRequestEnded ?? 0;
 }
 
-/** Oldest on the left, newest on the right. Caps to the most recently created tabs. */
-export function selectSessionsForTabs<T extends IChatSessionTabSortable>(sessions: readonly T[], maxTabs = CHAT_SESSION_TAB_MAX): T[] {
-	return sessions
-		.filter(s => !s.isArchived())
-		.sort((a, b) => sessionTabCreatedTime(a) - sessionTabCreatedTime(b))
-		.slice(-maxTabs);
+function untitledTabLabel(): string {
+	return localize('chatSessionTabs.newChatTab', "New Chat");
 }
 
-/** Empty/untitled chats are omitted from the sessions model until they have a request. */
-export function shouldAppendUntitledActiveTab(listedResources: readonly URI[], active: URI | undefined): boolean {
-	return !!active && !listedResources.some(resource => isEqual(resource, active));
+function toListedTab(session: IChatSessionTabSource): IChatSessionTabItem {
+	return {
+		resource: session.resource,
+		label: getChatSessionTabLabel(session.label),
+		untitled: false,
+	};
+}
+
+/**
+ * Browser-like tab order: keep the existing strip, update labels in place,
+ * append newcomers on the right, and keep empty chats even after they are
+ * no longer active. Never re-sort by recency on click.
+ */
+export function mergeSessionTabs(
+	previous: readonly IChatSessionTabItem[],
+	sessions: readonly IChatSessionTabSource[],
+	active?: URI,
+	maxTabs = CHAT_SESSION_TAB_MAX,
+): IChatSessionTabItem[] {
+	const listed = new ResourceMap<IChatSessionTabSource>();
+	const archived = new ResourceSet();
+	for (const session of sessions) {
+		if (session.isArchived()) {
+			archived.add(session.resource);
+		} else {
+			listed.set(session.resource, session);
+		}
+	}
+
+	const result: IChatSessionTabItem[] = [];
+	const seen = new ResourceSet();
+
+	for (const tab of previous) {
+		if (archived.has(tab.resource)) {
+			continue;
+		}
+		const session = listed.get(tab.resource);
+		result.push(session ? toListedTab(session) : tab);
+		seen.add(tab.resource);
+	}
+
+	// First paint only: seed from the sessions model. Later rebuilds must not
+	// pull the rest of history into the strip — that reorders and can shove
+	// the clicked tab into slot 1 when the cap runs.
+	if (previous.length === 0) {
+		const seeded = [...listed.values()]
+			.sort((a, b) => sessionTabCreatedTime(a) - sessionTabCreatedTime(b));
+		for (const session of seeded) {
+			result.push(toListedTab(session));
+			seen.add(session.resource);
+		}
+	}
+
+	if (active && !seen.has(active)) {
+		const session = listed.get(active);
+		result.push(session ? toListedTab(session) : {
+			resource: active,
+			label: untitledTabLabel(),
+			untitled: true,
+		});
+	}
+
+	if (result.length <= maxTabs) {
+		return result;
+	}
+
+	// Drop from the left so order of remaining tabs is unchanged. If the
+	// active tab would be dropped, keep it on the right — never slot 1.
+	const overflow = result.length - maxTabs;
+	const kept = result.slice(overflow);
+	if (active && !kept.some(tab => isEqual(tab.resource, active))) {
+		const activeTab = result.find(tab => isEqual(tab.resource, active));
+		if (activeTab) {
+			return [...kept.slice(1), activeTab];
+		}
+	}
+	return kept;
 }
 
 /**
@@ -62,12 +144,18 @@ export class ChatSessionTabsBar extends Disposable {
 
 	private readonly _tabsRow: HTMLElement;
 	private readonly _tabDisposables = this._register(new DisposableStore());
+	private readonly _sessionRefs = this._register(new DisposableResourceMap<IChatModelReference>());
+	private readonly _onDidChangeHeight = this._register(new Emitter<void>());
+	readonly onDidChangeHeight = this._onDidChangeHeight.event;
+	private _tabs: IChatSessionTabItem[] = [];
 	private _activeResource: URI | undefined;
+	private _lastKnownHeight = 0;
 
 	constructor(
 		@IAgentSessionsService private readonly agentSessionsService: IAgentSessionsService,
-		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@ICommandService private readonly commandService: ICommandService,
+		@IChatService private readonly chatService: IChatService,
+		@IChatWidgetService private readonly chatWidgetService: IChatWidgetService,
 	) {
 		super();
 
@@ -103,63 +191,80 @@ export class ChatSessionTabsBar extends Disposable {
 	}
 
 	private rebuild(): void {
+		this._tabs = mergeSessionTabs(this._tabs, this.agentSessionsService.model.sessions, this._activeResource);
+		this._syncSessionRefs();
+
 		this._tabDisposables.clear();
 		clearNode(this._tabsRow);
 
-		const sessions = selectSessionsForTabs(this.agentSessionsService.model.sessions);
-		const listedResources = sessions.map(session => session.resource);
-		const appendUntitled = shouldAppendUntitledActiveTab(listedResources, this._activeResource);
-
-		const hasTabs = sessions.length > 0 || appendUntitled;
+		const hasTabs = this._tabs.length > 0;
 		this.element.style.display = hasTabs ? '' : 'none';
 		if (!hasTabs) {
 			return;
 		}
 
 		let activeTab: HTMLElement | undefined;
-		for (const session of sessions) {
-			const tab = this._createTab(session);
-			if (tab.classList.contains('active')) {
-				activeTab = tab;
+		for (const tab of this._tabs) {
+			const el = this._createTab(tab);
+			if (el.classList.contains('active')) {
+				activeTab = el;
 			}
 		}
-		if (appendUntitled && this._activeResource) {
-			activeTab = this._createUntitledTab(this._activeResource);
+		if (activeTab) {
+			this._scrollTabIntoRow(activeTab);
 		}
-		activeTab?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+
+		const height = this.getHeight();
+		if (height !== this._lastKnownHeight) {
+			this._lastKnownHeight = height;
+			this._onDidChangeHeight.fire();
+		}
 	}
 
-	private _createUntitledTab(resource: URI): HTMLButtonElement {
-		const label = localize('chatSessionTabs.newChatTab', "New Chat");
-		const tab = append(this._tabsRow, $('button.chat-session-tabs-tab.untitled')) as HTMLButtonElement;
-		tab.type = 'button';
-		tab.setAttribute('role', 'tab');
-		tab.textContent = label;
-		tab.title = label;
-		tab.setAttribute('aria-label', label);
-		tab.classList.add('active');
-		tab.setAttribute('aria-selected', 'true');
-		this._tabDisposables.add(addDisposableListener(tab, EventType.CLICK, () => {
-			this.setActiveSession(resource);
-		}));
-		return tab;
+	private _syncSessionRefs(): void {
+		const wanted = new ResourceSet(this._tabs.map(tab => tab.resource));
+		for (const resource of [...this._sessionRefs.keys()]) {
+			if (!wanted.has(resource)) {
+				this._sessionRefs.deleteAndDispose(resource);
+			}
+		}
+		for (const tab of this._tabs) {
+			if (this._sessionRefs.has(tab.resource)) {
+				continue;
+			}
+			const ref = this.chatService.acquireExistingSession(tab.resource, 'ChatSessionTabsBar');
+			if (ref) {
+				this._sessionRefs.set(tab.resource, ref);
+			}
+		}
 	}
 
-	private _createTab(session: IAgentSession): HTMLButtonElement {
-		const tab = append(this._tabsRow, $('button.chat-session-tabs-tab')) as HTMLButtonElement;
-		tab.type = 'button';
-		tab.setAttribute('role', 'tab');
-		const fullLabel = session.label?.trim() || localize('chatSessionTabs.untitled', "Chat");
-		tab.textContent = getChatSessionTabLabel(session.label);
-		tab.title = fullLabel;
-		tab.setAttribute('aria-label', fullLabel);
-		const active = !!this._activeResource && isEqual(this._activeResource, session.resource);
-		tab.classList.toggle('active', active);
-		tab.setAttribute('aria-selected', String(active));
+	private _scrollTabIntoRow(tab: HTMLElement): void {
+		const row = this._tabsRow;
+		const left = tab.offsetLeft;
+		const right = left + tab.offsetWidth;
+		if (left < row.scrollLeft) {
+			row.scrollLeft = left;
+		} else if (right > row.scrollLeft + row.clientWidth) {
+			row.scrollLeft = right - row.clientWidth;
+		}
+	}
 
-		this._tabDisposables.add(addDisposableListener(tab, EventType.CLICK, () => {
-			void this.instantiationService.invokeFunction(openSession, session);
+	private _createTab(tab: IChatSessionTabItem): HTMLButtonElement {
+		const el = append(this._tabsRow, $('button.chat-session-tabs-tab')) as HTMLButtonElement;
+		el.type = 'button';
+		el.setAttribute('role', 'tab');
+		el.textContent = tab.label;
+		el.title = tab.label;
+		el.setAttribute('aria-label', tab.label);
+		el.classList.toggle('untitled', tab.untitled);
+		const active = !!this._activeResource && isEqual(this._activeResource, tab.resource);
+		el.classList.toggle('active', active);
+		el.setAttribute('aria-selected', String(active));
+
+		this._tabDisposables.add(addDisposableListener(el, EventType.CLICK, () => {
+			void this.chatWidgetService.openSession(tab.resource, ChatViewPaneTarget);
 		}));
-		return tab;
+		return el;
 	}
 }
