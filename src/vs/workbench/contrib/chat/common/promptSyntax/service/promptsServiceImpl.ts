@@ -746,10 +746,6 @@ export class PromptsService extends Disposable implements IPromptsService {
 	}
 
 	public async listNestedAgentMDs(token: CancellationToken): Promise<IAgentInstructionFile[]> {
-		const useAgentMD = this.configurationService.getValue(PromptsConfig.USE_AGENT_MD);
-		if (!useAgentMD) {
-			return [];
-		}
 		const useNestedAgentMD = this.configurationService.getValue(PromptsConfig.USE_NESTED_AGENT_MD);
 		if (useNestedAgentMD) {
 			return await this.fileLocator.findAgentMDsInWorkspace(token);
@@ -765,12 +761,7 @@ export class PromptsService extends Disposable implements IPromptsService {
 		const rootFolders = await this.fileLocator.getWorkspaceFolderRoots(includeParents, logger);
 
 		const rootFiles: IWorkspaceInstructionFile[] = [];
-		const useAgentMD = this.configurationService.getValue(PromptsConfig.USE_AGENT_MD);
-		if (!useAgentMD) {
-			logger?.logInfo('Agent MD files are disabled via configuration.');
-		} else {
-			rootFiles.push({ fileName: AGENT_MD_FILENAME, type: AgentInstructionFileType.agentsMd });
-		}
+		rootFiles.push({ fileName: AGENT_MD_FILENAME, type: AgentInstructionFileType.agentsMd });
 		const useClaudeMD = this.configurationService.getValue(PromptsConfig.USE_CLAUDE_MD);
 		if (!useClaudeMD) {
 			logger?.logInfo('Claude MD files are disabled via configuration.');
