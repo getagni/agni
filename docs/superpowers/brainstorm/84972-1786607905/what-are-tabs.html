@@ -1,0 +1,70 @@
+<h2>Which tabs are you missing?</h2>
+<p class="subtitle">Click the layout that matches what you want at the top of the chat window</p>
+
+<div class="cards">
+	<div class="card" data-choice="session-tabs" onclick="toggleSelect(this)">
+		<div class="card-image">
+			<div class="mockup" style="margin:0;border:none;box-shadow:none">
+				<div class="mockup-body" style="padding:12px;background:#1e1e1e;color:#ccc;font-size:11px">
+					<div style="display:flex;gap:4px;border-bottom:1px solid #444;padding-bottom:8px;margin-bottom:10px">
+						<div style="padding:4px 10px;background:#333;border-radius:4px;color:#fff">Session A</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px">Session B</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px">Session C</div>
+						<div style="padding:4px 8px;opacity:0.6">+</div>
+					</div>
+					<div style="opacity:0.7;margin-bottom:8px">One session at a time (full width)</div>
+					<div style="height:70px;background:#252525;border-radius:4px;display:flex;align-items:center;justify-content:center">Chat transcript</div>
+					<div style="margin-top:8px;height:28px;background:#2a2a2a;border-radius:4px"></div>
+				</div>
+			</div>
+		</div>
+		<div class="card-body">
+			<h3>A — Sessions as tabs</h3>
+			<p>Replace side-by-side session panes with a tab strip. Only one session visible. Permanently disable the horizontal multi-session grid.</p>
+		</div>
+	</div>
+
+	<div class="card" data-choice="chat-tabs" onclick="toggleSelect(this)">
+		<div class="card-image">
+			<div class="mockup" style="margin:0;border:none;box-shadow:none">
+				<div class="mockup-body" style="padding:12px;background:#1e1e1e;color:#ccc;font-size:11px">
+					<div style="opacity:0.8;margin-bottom:6px;font-weight:600">Session title</div>
+					<div style="display:flex;gap:4px;padding-bottom:8px;margin-bottom:10px">
+						<div style="padding:4px 10px;background:#333;border-radius:4px;color:#fff">Chat 1</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px">Chat 2</div>
+						<div style="padding:4px 10px;background:#252525;border-radius:4px;opacity:0.7;font-style:italic">Chat 3</div>
+						<div style="padding:4px 8px;opacity:0.6">+</div>
+					</div>
+					<div style="height:70px;background:#252525;border-radius:4px;display:flex;align-items:center;justify-content:center">Chat transcript</div>
+					<div style="margin-top:8px;height:28px;background:#2a2a2a;border-radius:4px"></div>
+				</div>
+			</div>
+		</div>
+		<div class="card-body">
+			<h3>B — Chats as tabs</h3>
+			<p>Keep the current session model, but always show the in-session chat tab strip at the top (including older/closed chats).</p>
+		</div>
+	</div>
+
+	<div class="card" data-choice="both" onclick="toggleSelect(this)">
+		<div class="card-image">
+			<div class="mockup" style="margin:0;border:none;box-shadow:none">
+				<div class="mockup-body" style="padding:12px;background:#1e1e1e;color:#ccc;font-size:11px">
+					<div style="display:flex;gap:4px;border-bottom:1px solid #444;padding-bottom:6px;margin-bottom:8px">
+						<div style="padding:3px 8px;background:#333;border-radius:4px;color:#fff">Session A</div>
+						<div style="padding:3px 8px;background:#252525;border-radius:4px">Session B</div>
+					</div>
+					<div style="display:flex;gap:4px;padding-bottom:8px;margin-bottom:8px">
+						<div style="padding:3px 8px;background:#2f2f2f;border-radius:4px">Chat 1</div>
+						<div style="padding:3px 8px;background:#252525;border-radius:4px">Chat 2</div>
+					</div>
+					<div style="height:55px;background:#252525;border-radius:4px;display:flex;align-items:center;justify-content:center">Chat transcript</div>
+				</div>
+			</div>
+		</div>
+		<div class="card-body">
+			<h3>C — Both</h3>
+			<p>Sessions as top-level tabs (no side-by-side), plus chat tabs within the active session.</p>
+		</div>
+	</div>
+</div>

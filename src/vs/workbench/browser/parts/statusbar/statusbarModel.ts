@@ -20,6 +20,26 @@ export interface IStatusbarViewModelEntry {
 	readonly labelContainer: HTMLElement;
 }
 
+/**
+ * Status bar entries hidden until the user shows them from the context menu.
+ * Rest-state editor metadata and Copilot/AI chrome recede; notifications, git,
+ * and problems stay visible.
+ */
+export const DEFAULT_HIDDEN_STATUSBAR_ENTRY_IDS: readonly string[] = [
+	'status.editor.selection',
+	'status.editor.indentation',
+	'status.editor.encoding',
+	'status.editor.eol',
+	'status.editor.mode',
+	'status.editor.info',
+	'status.languageStatus',
+	'status.languageDetectionStatus',
+	'chat.statusBarEntry',
+	'aiStatsStatusBar',
+	'notebook.activeCellStatus',
+	'notebook.status.indentation',
+];
+
 export class StatusbarViewModel extends Disposable {
 
 	private static readonly HIDDEN_ENTRIES_KEY = 'workbench.statusbar.hidden';
@@ -49,10 +69,13 @@ export class StatusbarViewModel extends Disposable {
 		if (hiddenRaw) {
 			try {
 				this.hidden = new Set(JSON.parse(hiddenRaw));
+				return;
 			} catch (error) {
-				// ignore parsing errors
+				// ignore parsing errors and fall back to defaults
 			}
 		}
+
+		this.hidden = new Set(DEFAULT_HIDDEN_STATUSBAR_ENTRY_IDS);
 	}
 
 	private registerListeners(): void {

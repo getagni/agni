@@ -30,11 +30,12 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
 	attachToCdp,
-	chatOpenKey,
 	closeSession,
+	DEFAULT_AUTOMATION_CODE_ARGS,
+	ensureChatReady,
+	ensureWorkbenchReady,
 	evalJs,
 	focusChatInput,
-	isChatInputVisible,
 	openModePicker,
 	modePickerKey,
 	parseEvalValue,
@@ -86,11 +87,11 @@ async function main(): Promise<void> {
 
 	// Step 2: attach Playwright to the renderer CDP port.
 	attachToCdp(pw, launchInfo.cdpPort);
-	await settleWorkbench();
+	await ensureWorkbenchReady(pw);
 	await shot('after-launch.png');
 
 	// Step 3: ensure chat panel is visible and input is focused (without toggling it closed).
-	await ensureChatReady();
+	await ensureChatReady(pw);
 	await shot('chat-focused.png');
 
 	// Step 4: open the mode picker and collect dropdown labels.
@@ -137,9 +138,8 @@ function assertCustomLlmEnv(): void {
 }
 
 async function launchCode(workspace: string): Promise<LaunchInfo> {
-	// launch.sh default = fresh profile + in-memory secrets + no auth extensions.
-	const codeArgs = ['--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', workspace];
-	const args = ['--', ...codeArgs];
+	// Pass Playwright automation flags after `--` (not via launch.sh defaults).
+	const args = ['--', ...DEFAULT_AUTOMATION_CODE_ARGS, workspace];
 	log(`spawn: ${launchScript} ${args.join(' ')}`);
 
 	const result = spawnSync(launchScript, args, { cwd: repoRoot, env: process.env, encoding: 'utf8' });
@@ -155,26 +155,6 @@ async function launchCode(workspace: string): Promise<LaunchInfo> {
 }
 
 // --- playwright UI helpers ---------------------------------------------------
-
-async function settleWorkbench(): Promise<void> {
-	// Confirm we attached to a real workbench target (not about:blank).
-	runPlaywright(pw, ['tab-list']);
-	await delay(2500);
-}
-
-/**
- * Show the chat panel if hidden, then click the input to focus it.
- * Never press Open Chat (⌃⌘I) when the panel is already visible — that toggles it closed.
- */
-async function ensureChatReady(): Promise<void> {
-	if (!isChatInputVisible(pw)) {
-		log('chat panel hidden — opening with Open Chat (⌃⌘I)');
-		runPlaywright(pw, ['press', chatOpenKey()]);
-		await delay(1200);
-	}
-	focusChatInput(pw);
-	await delay(400);
-}
 
 async function readModePickerModes(): Promise<string[]> {
 	// Widen the auxiliary bar so the mode picker isn't icon-only.
@@ -247,7 +227,7 @@ async function dumpDebugArtifacts(modes: string[]): Promise<void> {
 // --- artifacts & cleanup -----------------------------------------------------
 
 async function shot(name: string): Promise<void> {
-	screenshot(pw, path.join(screenshotsDir, name));
+	screenshot(pw, path.join(screenshotsDir, name), { persist: true });
 }
 
 async function writeSummary(summary: Summary): Promise<void> {

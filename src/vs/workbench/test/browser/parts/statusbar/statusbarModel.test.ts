@@ -4,9 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { IStatusbarViewModelEntry, StatusbarViewModel } from '../../../../browser/parts/statusbar/statusbarModel.js';
+import { DEFAULT_HIDDEN_STATUSBAR_ENTRY_IDS, IStatusbarViewModelEntry, StatusbarViewModel } from '../../../../browser/parts/statusbar/statusbarModel.js';
 import { TestStorageService } from '../../../common/workbenchTestServices.js';
 import { StatusbarAlignment } from '../../../../services/statusbar/browser/statusbar.js';
+import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 
@@ -279,6 +280,37 @@ suite('Workbench status bar model', () => {
 		assert.strictEqual(entries[1].id, 'entry3');
 		assert.strictEqual(entries[2].id, 'entry2');
 		assert.strictEqual(entries[3].id, 'entry1');
+	});
+
+	test('file metadata and copilot chrome recede by default', () => {
+		const container = document.createElement('div');
+		const model = disposables.add(new StatusbarViewModel(disposables.add(new TestStorageService())));
+
+		for (const id of DEFAULT_HIDDEN_STATUSBAR_ENTRY_IDS) {
+			model.add({ id, alignment: StatusbarAlignment.RIGHT, name: id, priority: { primary: 1, secondary: 1 }, container, labelContainer: container, hasCommand: false, extensionId: undefined });
+			assert.strictEqual(model.isHidden(id), true, id);
+		}
+
+		assert.strictEqual(model.isHidden('status.notifications'), false);
+		assert.strictEqual(model.isHidden('status.problems'), false);
+	});
+
+	test('stored hidden entries replace default hidden set', () => {
+		const storage = disposables.add(new TestStorageService());
+		storage.store('workbench.statusbar.hidden', JSON.stringify(['status.notifications']), StorageScope.PROFILE, StorageTarget.USER);
+		const model = disposables.add(new StatusbarViewModel(storage));
+
+		assert.strictEqual(model.isHidden('status.notifications'), true);
+		assert.strictEqual(model.isHidden('status.editor.encoding'), false);
+	});
+
+	test('showing a default-hidden entry unhides it', () => {
+		const model = disposables.add(new StatusbarViewModel(disposables.add(new TestStorageService())));
+
+		assert.strictEqual(model.isHidden('status.editor.encoding'), true);
+		model.show('status.editor.encoding');
+		assert.strictEqual(model.isHidden('status.editor.encoding'), false);
+		assert.strictEqual(model.isHidden('status.editor.eol'), true);
 	});
 
 	test('entry with reference to other entry respects secondary sorting (nonexistent)', () => {

@@ -29,7 +29,7 @@ import {
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
 import { CoreAgentHarnessMode, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions } from './coreAgentHarnessTypes.js';
-import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled } from '../../../../services/chat/common/coreAgentMode.js';
+import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
 import { normalizeToolParameters } from '../tools/coreAgentToolUtils.js';
 import { CoreAgentRepeatedToolFailureTracker } from './coreAgentHarnessCircuitBreaker.js';
 import {
@@ -73,7 +73,7 @@ export class CoreAgentHarness {
 			}
 		}
 
-		const modelId = request.userSelectedModelId ?? `${CORE_AGENT_VENDOR}/${CORE_AGENT_DEFAULT_MODEL_ID}`;
+		const modelId = this._resolveLanguageModelIdentifier(request.userSelectedModelId);
 		const maxIterations = options.maxIterations ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxIterations;
 		const maxRepeatedToolFailures = options.maxRepeatedToolFailures ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxRepeatedToolFailures;
 		const failureTracker = new CoreAgentRepeatedToolFailureTracker(maxRepeatedToolFailures);
@@ -272,6 +272,24 @@ export class CoreAgentHarness {
 		this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(iterationTrace)}`);
 		progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
 		return {};
+	}
+
+	private _resolveLanguageModelIdentifier(userSelectedModelId: string | undefined): string {
+		const defaultIdentifier = `${CORE_AGENT_VENDOR}/${CORE_AGENT_DEFAULT_MODEL_ID}`;
+		if (!userSelectedModelId) {
+			return defaultIdentifier;
+		}
+		if (this._languageModelsService.lookupLanguageModel(userSelectedModelId)) {
+			return userSelectedModelId;
+		}
+		const withoutRoutingSuffix = stripOpenRouterRoutingSuffix(userSelectedModelId);
+		if (withoutRoutingSuffix !== userSelectedModelId && this._languageModelsService.lookupLanguageModel(withoutRoutingSuffix)) {
+			return withoutRoutingSuffix;
+		}
+		if (this._languageModelsService.lookupLanguageModel(defaultIdentifier)) {
+			return defaultIdentifier;
+		}
+		return userSelectedModelId;
 	}
 
 	private _tripRepeatedToolFailureBreaker(

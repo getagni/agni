@@ -29,11 +29,22 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
+import {
+	attachToCdp,
+	closeSession,
+	DEFAULT_AUTOMATION_CODE_ARGS,
+	ensureChatReady,
+	ensureWorkbenchReady,
+	runPlaywright,
+	screenshot,
+	type PlaywrightSession,
+} from './playwrightHelpers.mts';
 
 const scriptDir = import.meta.dirname;
 const repoRoot = path.resolve(scriptDir, '..', '..', '..', '..');
 const launchScript = path.join(scriptDir, 'launch.sh');
 const pasteScript = path.join(scriptDir, 'monaco-paste.sh');
+const pw: PlaywrightSession = { repoRoot, sessionName: `cas-${process.pid}` };
 
 interface LaunchInfo {
 	pid: number;
@@ -73,7 +84,6 @@ const started = Date.now();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outputDir = path.join(repoRoot, '.build', 'launch-skill', 'smoke', stamp);
 const screenshotsDir = path.join(outputDir, 'screenshots');
-const pwSession = `cas-${process.pid}`;
 
 let launchInfo: LaunchInfo | undefined;
 let workspaceDir: string | undefined;
@@ -93,20 +103,20 @@ async function main(): Promise<void> {
 	workspaceDir = options.workspace ?? await mkdtemp(path.join(os.tmpdir(), 'core-agent-smoke-'));
 
 	launchInfo = await launchCode(workspaceDir);
-	runPlaywright(['attach', `--cdp=http://127.0.0.1:${launchInfo.cdpPort}`]);
+	attachToCdp(pw, launchInfo.cdpPort);
 
-	await settleWorkbench();
-	await screenshot('after-launch.png');
+	await ensureWorkbenchReady(pw);
+	await shot('after-launch.png');
 
-	await focusChatInput();
+	await ensureChatReady(pw);
 	await runPasteScript(options.prompt);
-	runPlaywright(['press', chatSubmitKey()]);
-	await screenshot('after-send.png');
+	runPlaywright(pw, ['press', 'Enter']);
+	await shot('after-send.png');
 
 	const responseText = await waitForChatResponse(options.timeoutMs);
 	const ok = responseMatchesExpectation(responseText, options.prompt);
 
-	await screenshot('after-response.png');
+	await shot('after-response.png');
 	await writeSummary({
 		ok,
 		prompt: options.prompt,
@@ -141,7 +151,9 @@ async function launchCode(workspace: string): Promise<LaunchInfo> {
 	if (options.agents) {
 		args.push('--agents');
 	}
-	args.push('--', '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', workspace);
+	// Callers pass automation flags after `--` (see DEFAULT_AUTOMATION_CODE_ARGS / playwright-launch-verify rule).
+	// Do not bake --skip-welcome into launch.sh — keep the default launcher general-purpose.
+	args.push('--', ...DEFAULT_AUTOMATION_CODE_ARGS, workspace);
 
 	console.log(`[smoke] launching: ${launchScript} ${args.join(' ')}`);
 	const result = spawnSync(launchScript, args, {
@@ -169,56 +181,15 @@ async function launchCode(workspace: string): Promise<LaunchInfo> {
 	return info;
 }
 
-function runPlaywright(args: string[]): void {
-	const result = spawnSync('npx', ['@playwright/cli', `-s=${pwSession}`, ...args], {
-		cwd: repoRoot,
-		env: { ...process.env, PW_SESSION: pwSession, TMPDIR: '/tmp' },
-		encoding: 'utf8',
-	});
-	if (result.status !== 0) {
-		const detail = (result.stderr || result.stdout || '').trim();
-		throw new Error(`@playwright/cli ${args.join(' ')} failed: ${detail.slice(-1500)}`);
-	}
-}
-
 async function runPasteScript(text: string): Promise<void> {
 	const result = spawnSync(pasteScript, [text], {
 		cwd: repoRoot,
-		env: { ...process.env, PW_SESSION: pwSession, TMPDIR: '/tmp' },
+		env: { ...process.env, PW_SESSION: pw.sessionName, TMPDIR: '/tmp' },
 		encoding: 'utf8',
 	});
 	if (result.status !== 0) {
 		throw new Error(`monaco-paste.sh failed: ${(result.stderr || result.stdout || '').trim()}`);
 	}
-}
-
-async function settleWorkbench(): Promise<void> {
-	// Pick the workbench target if tab-list shows multiple entries.
-	const tabList = spawnSync('npx', ['@playwright/cli', `-s=${pwSession}`, 'tab-list'], {
-		cwd: repoRoot,
-		encoding: 'utf8',
-	});
-	const output = tabList.stdout ?? '';
-	if (/about:blank/i.test(output)) {
-		const indexMatch = output.match(/(\d+)\).*workbench|Workbench/i);
-		if (indexMatch) {
-			runPlaywright(['tab-select', indexMatch[1]!]);
-		}
-	}
-	await delay(2000);
-}
-
-async function focusChatInput(): Promise<void> {
-	runPlaywright(['press', chatFocusKey()]);
-	await delay(500);
-}
-
-function chatFocusKey(): string {
-	return process.platform === 'darwin' ? 'Control+Meta+i' : 'Control+Alt+i';
-}
-
-function chatSubmitKey(): string {
-	return 'Enter';
 }
 
 async function waitForChatResponse(timeoutMs: number): Promise<string | undefined> {
@@ -242,15 +213,19 @@ function readLatestResponseText(): string | undefined {
 		return (last.textContent ?? '').trim();
 	})()`;
 
-	const result = spawnSync('npx', ['@playwright/cli', `-s=${pwSession}`, 'eval', js], {
-		cwd: repoRoot,
-		encoding: 'utf8',
-	});
-	if (result.status !== 0) {
+	try {
+		const raw = runPlaywright(pw, ['eval', js]);
+		const match = raw.match(/### Result\s*\n([\s\S]*?)\n###/);
+		const line = (match ? match[1] : raw).trim();
+		try {
+			const parsed = JSON.parse(line);
+			return typeof parsed === 'string' ? parsed : line;
+		} catch {
+			return line.replace(/^"|"$/g, '') || undefined;
+		}
+	} catch {
 		return undefined;
 	}
-	const raw = (result.stdout ?? '').trim();
-	return raw.length > 0 ? raw : undefined;
 }
 
 function responseMatchesExpectation(text: string | undefined, prompt: string): boolean {
@@ -265,9 +240,8 @@ function responseMatchesExpectation(text: string | undefined, prompt: string): b
 	return text.trim().length >= 3;
 }
 
-async function screenshot(name: string): Promise<void> {
-	const file = path.join(screenshotsDir, name);
-	runPlaywright(['screenshot', `--filename=${file}`]);
+async function shot(name: string): Promise<void> {
+	screenshot(pw, path.join(screenshotsDir, name), { persist: true });
 }
 
 async function writeSummary(summary: Summary): Promise<void> {
@@ -278,11 +252,7 @@ async function writeSummary(summary: Summary): Promise<void> {
 }
 
 function cleanup(): void {
-	try {
-		runPlaywright(['close']);
-	} catch {
-		// best effort
-	}
+	closeSession(pw);
 	if (launchInfo?.pid) {
 		try {
 			process.kill(launchInfo.pid);

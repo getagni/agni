@@ -10,11 +10,14 @@
  * - Always pass TMPDIR=/tmp so Playwright's Unix socket paths stay short on macOS.
  * - Always pass an explicit -s= session name so parallel launches don't collide.
  * - @playwright/cli eval prints markdown-ish output; use parseEvalValue() to unwrap it.
+ * - After attach, always run ensureWorkbenchReady() + ensureChatReady() before clicking chat.
+ * - Pass DEFAULT_AUTOMATION_CODE_ARGS after launch.sh's `--` (do not bake into launch.sh).
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export interface PlaywrightSession {
 	repoRoot: string;
@@ -25,6 +28,16 @@ export interface PlaywrightSession {
 export function playwrightEnv(sessionName: string): NodeJS.ProcessEnv {
 	return { ...process.env, PW_SESSION: sessionName, TMPDIR: '/tmp' };
 }
+
+/**
+ * Extra code.sh args for Playwright / smoke. Pass after launch.sh `--`.
+ * Kept out of launch.sh so interactive launches stay general-purpose.
+ */
+export const DEFAULT_AUTOMATION_CODE_ARGS = [
+	'--disable-workspace-trust',
+	'--skip-welcome',
+	'--skip-release-notes',
+] as const;
 
 /** Run one @playwright/cli subcommand; throws with stderr on failure. */
 export function runPlaywright(session: PlaywrightSession, args: string[]): string {
@@ -92,13 +105,102 @@ export function chatFocusKey(): string {
 	return chatOpenKey();
 }
 
+/**
+ * Dismiss login / onboarding / tip UI that intercepts pointer events.
+ * Safe to call repeatedly. Prefer passing --skip-welcome on the launch so the
+ * experimental onboarding overlay never mounts; this still clears residual dialogs.
+ */
+export function dismissBlockingOverlays(session: PlaywrightSession): { clicked: string[]; removedOverlay: boolean } {
+	const raw = evalJs(session, `(() => {
+		const clicked = [];
+		const labels = [
+			'Continue without Signing In',
+			'Continue without signing in',
+			"Don't show again",
+			'Skip for now',
+			'Skip',
+			'Mark Done',
+			'Got it',
+			'Continue',
+		];
+		for (const label of labels) {
+			for (const el of document.querySelectorAll('button, .monaco-button, a.monaco-button')) {
+				const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+				if (!text) continue;
+				if (text === label || text.includes(label)) {
+					el.click();
+					clicked.push(text);
+					break;
+				}
+			}
+		}
+		const overlay = document.querySelector('.onboarding-a-overlay');
+		let removedOverlay = false;
+		if (overlay) {
+			overlay.remove();
+			removedOverlay = true;
+		}
+		return JSON.stringify({ clicked, removedOverlay });
+	})()`);
+	const value = parseEvalValue(raw);
+	if (value && typeof value === 'object') {
+		const obj = value as { clicked?: string[]; removedOverlay?: boolean };
+		return { clicked: obj.clicked ?? [], removedOverlay: !!obj.removedOverlay };
+	}
+	if (typeof value === 'string') {
+		try {
+			return JSON.parse(value) as { clicked: string[]; removedOverlay: boolean };
+		} catch { /* fall through */ }
+	}
+	return { clicked: [], removedOverlay: false };
+}
+
+/** Prefer the workbench renderer tab when CDP also exposes about:blank. */
+export function selectWorkbenchTab(session: PlaywrightSession): void {
+	const output = runPlaywright(session, ['tab-list']);
+	if (!/about:blank/i.test(output)) {
+		return;
+	}
+	const lines = output.split('\n');
+	for (const line of lines) {
+		if (/workbench/i.test(line) && !/about:blank/i.test(line)) {
+			const indexMatch = line.match(/^\s*(\d+)/) || line.match(/(\d+)\s*[).:]/);
+			if (indexMatch?.[1]) {
+				runPlaywright(session, ['tab-select', indexMatch[1]]);
+				return;
+			}
+		}
+	}
+}
+
+/**
+ * Post-attach bootstrap: pick workbench tab, dismiss blockers, brief settle.
+ * Call this before any click/paste into chat.
+ */
+export async function ensureWorkbenchReady(session: PlaywrightSession, opts?: { settleMs?: number }): Promise<void> {
+	selectWorkbenchTab(session);
+	dismissBlockingOverlays(session);
+	await delay(400);
+	dismissBlockingOverlays(session);
+	await delay(opts?.settleMs ?? 800);
+}
+
 /** True when the chat input is visible (panel open), not merely present in the DOM. */
 export function isChatInputVisible(session: PlaywrightSession): boolean {
 	const raw = evalJs(session, `(() => {
-		const input = document.querySelector('.part.auxiliarybar .new-chat-input-area .native-edit-context, .part.auxiliarybar .native-edit-context');
-		if (!(input instanceof HTMLElement)) return false;
-		const r = input.getBoundingClientRect();
-		return r.width > 0 && r.height > 0;
+		const selectors = [
+			'.part.auxiliarybar .new-chat-input-area .native-edit-context',
+			'.part.auxiliarybar .native-edit-context',
+			'.interactive-input-editor .native-edit-context',
+			'.native-edit-context',
+		];
+		for (const sel of selectors) {
+			const input = document.querySelector(sel);
+			if (!(input instanceof HTMLElement)) continue;
+			const r = input.getBoundingClientRect();
+			if (r.width > 0 && r.height > 0) return true;
+		}
+		return false;
 	})()`);
 	return parseEvalValue(raw) === true;
 }
@@ -108,6 +210,8 @@ export function focusChatInput(session: PlaywrightSession): void {
 	const selectors = [
 		'.part.auxiliarybar .new-chat-input-area .native-edit-context',
 		'.part.auxiliarybar .native-edit-context',
+		'.interactive-input-editor .native-edit-context',
+		'.native-edit-context',
 	];
 	for (const selector of selectors) {
 		try {
@@ -115,7 +219,40 @@ export function focusChatInput(session: PlaywrightSession): void {
 			return;
 		} catch { /* try next */ }
 	}
-	throw new Error('Could not click chat input (native-edit-context not found)');
+	// Overlay may have reappeared between dismiss and click — clear and retry once.
+	dismissBlockingOverlays(session);
+	for (const selector of selectors) {
+		try {
+			runPlaywright(session, ['click', selector]);
+			return;
+		} catch { /* try next */ }
+	}
+	throw new Error('Could not click chat input (native-edit-context not found or blocked)');
+}
+
+/**
+ * Show the chat panel if hidden, dismiss blockers, then click the input to focus it.
+ * Never presses Open Chat (⌃⌘I) when the panel is already visible — that toggles it closed.
+ */
+export async function ensureChatReady(session: PlaywrightSession): Promise<void> {
+	dismissBlockingOverlays(session);
+	if (!isChatInputVisible(session)) {
+		runPlaywright(session, ['press', chatOpenKey()]);
+		await delay(1200);
+		dismissBlockingOverlays(session);
+	}
+	if (!isChatInputVisible(session)) {
+		// Command palette fallback (title can vary slightly by product).
+		runPlaywright(session, ['press', process.platform === 'darwin' ? 'Meta+Shift+p' : 'Control+Shift+p']);
+		await delay(400);
+		runPlaywright(session, ['type', 'View: Open Chat']);
+		await delay(300);
+		runPlaywright(session, ['press', 'Enter']);
+		await delay(1200);
+		dismissBlockingOverlays(session);
+	}
+	focusChatInput(session);
+	await delay(300);
 }
 
 /** Read visible labels from an open action-widget dropdown (mode picker, model picker, etc.). */
@@ -150,8 +287,38 @@ export function openModePicker(session: PlaywrightSession): boolean {
 	}
 }
 
-export function screenshot(session: PlaywrightSession, filePath: string): void {
+const screenshotsToDelete = new Set<string>();
+let screenshotCleanupRegistered = false;
+
+function registerScreenshotCleanup(): void {
+	if (screenshotCleanupRegistered) {
+		return;
+	}
+	screenshotCleanupRegistered = true;
+	process.on('exit', () => {
+		deleteTakenScreenshots();
+	});
+}
+
+/** Delete screenshots captured without `{ persist: true }`. Safe to call repeatedly. */
+export function deleteTakenScreenshots(): void {
+	for (const filePath of screenshotsToDelete) {
+		try {
+			unlinkSync(filePath);
+		} catch {
+			// already gone
+		}
+	}
+	screenshotsToDelete.clear();
+}
+
+export function screenshot(session: PlaywrightSession, filePath: string, options?: { persist?: boolean }): void {
 	runPlaywright(session, ['screenshot', `--filename=${filePath}`]);
+	if (options?.persist) {
+		return;
+	}
+	screenshotsToDelete.add(path.resolve(filePath));
+	registerScreenshotCleanup();
 }
 
 export function closeSession(session: PlaywrightSession): void {
@@ -160,6 +327,7 @@ export function closeSession(session: PlaywrightSession): void {
 	} catch {
 		// best effort
 	}
+	deleteTakenScreenshots();
 }
 
 /** Write playwright snapshot output for debugging a flaky selector. */

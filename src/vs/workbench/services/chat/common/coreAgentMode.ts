@@ -20,6 +20,28 @@ export const CUSTOM_LLM_DEBUG_ENV = 'CUSTOM_LLM_DEBUG';
 /** Default model id when the endpoint does not require a specific deployment name. */
 export const CORE_AGENT_DEFAULT_MODEL_ID = 'z-ai/glm-4.7';
 
+/**
+ * OpenRouter price-routing suffix. Equivalent to `provider: { sort: "price" }` in the request body.
+ * Applied only on outbound API calls — not in VS Code model identifiers (which are persisted).
+ */
+export const CORE_AGENT_OPENROUTER_FLOOR_SUFFIX = ':floor';
+
+const OPENROUTER_ROUTING_SUFFIX_PATTERN = /:(floor|nitro|free)$/i;
+
+/** Strip OpenRouter routing suffixes from a model slug. */
+export function stripOpenRouterRoutingSuffix(modelId: string): string {
+	return modelId.replace(OPENROUTER_ROUTING_SUFFIX_PATTERN, '');
+}
+
+/** Apply OpenRouter `:floor` routing for profiles that target OpenRouter GLM models. */
+export function resolveCoreAgentApiModelId(modelId: string, profileId: string): string {
+	const base = stripOpenRouterRoutingSuffix(modelId);
+	if (profileId === 'openrouter-glm') {
+		return `${base}${CORE_AGENT_OPENROUTER_FLOOR_SUFFIX}`;
+	}
+	return base;
+}
+
 export function readCustomLlmEnv(): { url: string | undefined; token: string | undefined } {
 	try {
 		const live = (globalThis as { vscode?: { process?: { env?: NodeJS.ProcessEnv } } }).vscode?.process?.env;
