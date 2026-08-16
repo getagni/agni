@@ -1,4 +1,5 @@
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { FileOperationError, FileOperationResult, IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
@@ -30,6 +31,9 @@ export async function loadWorkspaceAgentsMd(
 			return { folderName: workspaceFolder.name, content };
 		} catch (err) {
 			if (err instanceof FileOperationError && err.fileOperationResult === FileOperationResult.FILE_NOT_FOUND) {
+				return undefined;
+			}
+			if (isCancellationError(err)) {
 				return undefined;
 			}
 			logService.warn(`[CoreAgent] Failed to read ${uri.toString()}`, err);
