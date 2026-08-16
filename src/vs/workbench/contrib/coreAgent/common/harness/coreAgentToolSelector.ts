@@ -13,6 +13,7 @@ import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTool
 import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
 import {
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
+	CORE_AGENT_INDEX_FILE_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_READ_FILE_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
@@ -23,6 +24,7 @@ import { CoreAgentHarnessMode } from './coreAgentHarnessTypes.js';
 
 const CORE_AGENT_EXECUTION_TOOL_IDS: readonly string[] = [
 	CORE_AGENT_READ_FILE_TOOL_ID,
+	CORE_AGENT_INDEX_FILE_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
@@ -33,6 +35,7 @@ const CORE_AGENT_EXECUTION_TOOL_IDS: readonly string[] = [
 
 const PLAN_TOOL_IDS: readonly string[] = [
 	CORE_AGENT_READ_FILE_TOOL_ID,
+	CORE_AGENT_INDEX_FILE_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	ReviewPlanToolId,
@@ -117,6 +120,7 @@ export function buildCoreAgentHistoryMessages(history: IChatAgentHistoryEntry[])
 function toolIdToReferenceName(toolId: string): string | undefined {
 	switch (toolId) {
 		case CORE_AGENT_READ_FILE_TOOL_ID: return 'read_file';
+		case CORE_AGENT_INDEX_FILE_TOOL_ID: return 'index';
 		case CORE_AGENT_GREP_SEARCH_TOOL_ID: return 'grep_search';
 		case CORE_AGENT_LIST_DIR_TOOL_ID: return 'list_dir';
 		case CORE_AGENT_REPLACE_STRING_TOOL_ID: return 'replace_string_in_file';

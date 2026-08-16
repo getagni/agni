@@ -6,10 +6,11 @@ export interface IToolUseSectionOptions {
 }
 
 export function buildToolUseSection(options: IToolUseSectionOptions): string {
-	const { readFile, grepSearch, listDir, replaceString, runShell } = CORE_AGENT_TOOL_OPENAI_NAMES;
+	const { readFile, indexFile, grepSearch, listDir, replaceString, runShell } = CORE_AGENT_TOOL_OPENAI_NAMES;
 	const manageTodoList = ManageTodoListToolToolId;
 	const lines = [
 		'# Using tools',
+		`Use ${indexFile} first on source files to get a skeleton with line ranges, then ${readFile} with offset/limit for the section you need.`,
 		`Use ${readFile} instead of cat/head/tail.`,
 		`Use ${grepSearch} instead of grep/rg in the terminal.`,
 		`Use ${listDir} instead of ls/find for directory listings.`,
