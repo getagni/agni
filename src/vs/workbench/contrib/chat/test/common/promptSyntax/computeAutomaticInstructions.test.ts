@@ -75,7 +75,6 @@ suite('ComputeAutomaticInstructions', () => {
 
 		testConfigService = new TestConfigurationService();
 		testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, true);
-		testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, true);
 		testConfigService.setUserConfiguration(PromptsConfig.USE_CLAUDE_MD, false);
 		testConfigService.setUserConfiguration(PromptsConfig.USE_NESTED_AGENT_MD, false);
 		testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_SKILLS, true);
@@ -268,7 +267,6 @@ suite('ComputeAutomaticInstructions', () => {
 			{
 				testConfigService.setUserConfiguration(PromptsConfig.INCLUDE_APPLYING_INSTRUCTIONS, false);
 				testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, true);
-				testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, true);
 				const contextComputer = instaService.createInstance(ComputeAutomaticInstructions, ChatModeKind.Agent, undefined, undefined, localSessionType);
 				const variables = new ChatRequestVariableSet();
 				variables.add(toFileVariableEntry(URI.joinPath(rootFolderUri, 'src/file.ts')));
@@ -285,7 +283,6 @@ suite('ComputeAutomaticInstructions', () => {
 			{
 				testConfigService.setUserConfiguration(PromptsConfig.INCLUDE_APPLYING_INSTRUCTIONS, true);
 				testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, false);
-				testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, true);
 				const contextComputer = instaService.createInstance(ComputeAutomaticInstructions, ChatModeKind.Agent, undefined, undefined, localSessionType);
 				const variables = new ChatRequestVariableSet();
 				variables.add(toFileVariableEntry(URI.joinPath(rootFolderUri, 'src/file.ts')));
@@ -299,29 +296,11 @@ suite('ComputeAutomaticInstructions', () => {
 				assert.ok(!paths.includes(`${rootFolder}/.github/copilot-instructions.md`), 'Should not include copilot-instructions');
 				assert.ok(paths.includes(`${rootFolder}/AGENTS.md`), 'Should include AGENTS.md');
 			}
-			{
-				testConfigService.setUserConfiguration(PromptsConfig.INCLUDE_APPLYING_INSTRUCTIONS, true);
-				testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, true);
-				testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, false);
-				const contextComputer = instaService.createInstance(ComputeAutomaticInstructions, ChatModeKind.Agent, undefined, undefined, localSessionType);
-				const variables = new ChatRequestVariableSet();
-				variables.add(toFileVariableEntry(URI.joinPath(rootFolderUri, 'src/file.ts')));
-
-				await contextComputer.collect(variables, CancellationToken.None);
-
-				const instructionFiles = variables.asArray().filter(v => isPromptFileVariableEntry(v));
-				const paths = instructionFiles.map(i => isPromptFileVariableEntry(i) ? i.value.path : undefined);
-
-				assert.ok(paths.includes(`${rootFolder}/.github/instructions/typescript.instructions.md`), 'Should include applying instruction');
-				assert.ok(paths.includes(`${rootFolder}/.github/copilot-instructions.md`), 'Should include copilot-instructions');
-				assert.ok(!paths.includes(`${rootFolder}/AGENTS.md`), 'Should not include AGENTS.md');
-			}
 		});
 
 		test('should not collect when settings are disabled', async () => {
 			testConfigService.setUserConfiguration(PromptsConfig.INCLUDE_APPLYING_INSTRUCTIONS, false);
 			testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, false);
-			testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, false);
 
 			const rootFolderName = 'disabled-settings-test';
 			const rootFolder = `/${rootFolderName}`;
@@ -360,7 +339,10 @@ suite('ComputeAutomaticInstructions', () => {
 			await contextComputer.collect(variables, CancellationToken.None);
 
 			const instructionFiles = variables.asArray().filter(v => isPromptFileVariableEntry(v));
-			assert.strictEqual(instructionFiles.length, 0, 'Should not collect any instructions when settings are disabled');
+			const paths = instructionFiles.map(i => isPromptFileVariableEntry(i) ? i.value.path : undefined);
+			assert.ok(!paths.includes(`${rootFolder}/.github/instructions/typescript.instructions.md`));
+			assert.ok(!paths.includes(`${rootFolder}/.github/copilot-instructions.md`));
+			assert.ok(paths.includes(`${rootFolder}/AGENTS.md`), 'Should include AGENTS.md even when other instruction settings are disabled');
 		});
 
 		test('should collect for edit mode even when settings disabled', async () => {
@@ -2212,7 +2194,6 @@ suite('ComputeAutomaticInstructions', () => {
 		]);
 
 		testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, true);
-		testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, true);
 		testConfigService.setUserConfiguration(PromptsConfig.USE_CUSTOMIZATIONS_IN_PARENT_REPOS, false);
 
 		await workspaceTrustService.setTrustedUris([URI.file(parentFolder)]);
@@ -2676,9 +2657,8 @@ suite('ComputeAutomaticInstructions', () => {
 		fileSystemProvider.setRealPath(agentMdUri, copilotUri);
 		fileSystemProvider.setRealPath(claudeMdUri, copilotUri);
 
-		// Enable all three types of agent instructions
+		// Enable copilot and claude instruction files (root AGENTS.md is always attached)
 		testConfigService.setUserConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES, true);
-		testConfigService.setUserConfiguration(PromptsConfig.USE_AGENT_MD, true);
 		testConfigService.setUserConfiguration(PromptsConfig.USE_CLAUDE_MD, true);
 
 		const contextComputer = instaService.createInstance(ComputeAutomaticInstructions, ChatModeKind.Agent, undefined, undefined, localSessionType);

@@ -290,7 +290,6 @@ export class PromptFilesLocator {
 			watchers.clear();
 			watchedRoots.clear();
 
-			const watchWorkspaceRoots = this.configService.getValue(PromptsConfig.USE_AGENT_MD) || this.configService.getValue(PromptsConfig.USE_CLAUDE_MD);
 			const watchClaudeFolders = this.configService.getValue(PromptsConfig.USE_CLAUDE_MD);
 			const watchCopilotFolders = this.configService.getValue(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES);
 			const includeParents = this.configService.getValue(PromptsConfig.USE_CUSTOMIZATIONS_IN_PARENT_REPOS) === true;
@@ -304,9 +303,7 @@ export class PromptFilesLocator {
 			}
 
 			for (const workspaceRoot of workspaceRoots) {
-				if (watchWorkspaceRoots) {
-					addWatch(workspaceRoot);
-				}
+				addWatch(workspaceRoot);
 				if (watchClaudeFolders) {
 					addWatch(joinPath(workspaceRoot, CLAUDE_CONFIG_FOLDER));
 				}
@@ -330,7 +327,6 @@ export class PromptFilesLocator {
 
 		disposables.add(this.configService.onDidChangeConfiguration(e => {
 			if (
-				e.affectsConfiguration(PromptsConfig.USE_AGENT_MD) ||
 				e.affectsConfiguration(PromptsConfig.USE_CLAUDE_MD) ||
 				e.affectsConfiguration(PromptsConfig.USE_COPILOT_INSTRUCTION_FILES) ||
 				e.affectsConfiguration(PromptsConfig.USE_CUSTOMIZATIONS_IN_PARENT_REPOS)

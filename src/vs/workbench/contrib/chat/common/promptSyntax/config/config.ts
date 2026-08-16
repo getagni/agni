@@ -86,11 +86,6 @@ export namespace PromptsConfig {
 	export const USE_COPILOT_INSTRUCTION_FILES = 'github.copilot.chat.codeGeneration.useInstructionFiles';
 
 	/**
-	 * Configuration key for the AGENTS.md.
-	 */
-	export const USE_AGENT_MD = 'chat.useAgentsMdFile';
-
-	/**
 	 * Configuration key for nested AGENTS.md files.
 	 */
 	export const USE_NESTED_AGENT_MD = 'chat.useNestedAgentsMdFiles';
