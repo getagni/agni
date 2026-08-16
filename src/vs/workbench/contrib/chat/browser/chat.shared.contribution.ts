@@ -1736,15 +1736,6 @@ configurationRegistry.registerConfiguration({
 				},
 			],
 		},
-		[PromptsConfig.USE_AGENT_MD]: {
-			type: 'boolean',
-			title: nls.localize('chat.useAgentMd.title', "Use AGENTS.md file",),
-			markdownDescription: nls.localize('chat.useAgentMd.description', "Controls whether instructions from `AGENTS.md` file found in a workspace roots are attached to all chat requests.",),
-			default: true,
-			restricted: true,
-			disallowConfigurationDefault: true,
-			tags: ['prompts', 'reusable prompts', 'prompt snippets', 'instructions']
-		},
 		[PromptsConfig.USE_NESTED_AGENT_MD]: {
 			type: 'boolean',
 			title: nls.localize('chat.useNestedAgentMd.title', "Use nested AGENTS.md files",),
