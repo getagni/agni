@@ -14,8 +14,11 @@ export interface ICoreAgentProviderProfile {
 
 const OPENROUTER_GLM_PROFILE: ICoreAgentProviderProfile = {
 	id: 'openrouter-glm',
-	matchModel: modelId => /glm-4/i.test(modelId),
+	matchModel: modelId => /glm-/i.test(modelId),
 	parallelToolCalls: false,
+	extraRequestFields: {
+		provider: { order: ['deepinfra', 'coreweave'] },
+	},
 };
 
 const OPENAI_DEFAULT_PROFILE: ICoreAgentProviderProfile = {
