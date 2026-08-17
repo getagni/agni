@@ -85,7 +85,7 @@ const AGENT_MODE_BEHAVIOR = [
 	'Adapt to the user request:',
 	'- Questions and exploration: answer using read/search tools; do not edit files or run terminal commands unless the user asks for changes.',
 	'- Focused edits: read the target file first, make minimal precise edits, prefer replace_string_in_file over broad rewrites.',
-	'- Full tasks: search before editing, verify changes (run tests/commands when appropriate), iterate until done.',
+	'- Full tasks: search before editing, compile and run tests before saying done, iterate until done.',
 ].join('\n');
 
 export { AGENT_MODE_BEHAVIOR };

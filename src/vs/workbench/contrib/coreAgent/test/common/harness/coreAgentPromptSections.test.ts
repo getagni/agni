@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { buildAvoidDestructiveActionsSection } from '../../../common/harness/prompts/sections/avoidDestructiveActions.js';
+import { AGENT_MODE_BEHAVIOR } from '../../../common/harness/prompts/coreAgentPromptShared.js';
 import { buildDoingTasksSection } from '../../../common/harness/prompts/sections/doingTasks.js';
 import { buildSafetySection } from '../../../common/harness/prompts/sections/safety.js';
 import { buildToolUseSection } from '../../../common/harness/prompts/sections/toolUse.js';
@@ -67,6 +68,26 @@ suite('CoreAgent prompt sections', () => {
 		const section = buildDoingTasksSection({ allowEdits: true, allowTerminal: true });
 		assert.match(section, /original symptom/i);
 		assert.match(section, /files changed|files were edited/i);
+	});
+
+	test('doing tasks in agent mode requires end-to-end compile and tests before saying done', () => {
+		const section = buildDoingTasksSection({ allowEdits: true, allowTerminal: true });
+		assert.match(section, /end to end/i);
+		assert.match(section, /compile and run the relevant tests before saying done/i);
+		assert.match(section, /no compile step or test command/i);
+		assert.match(section, /explicitly asks not to/i);
+		assert.doesNotMatch(section, /as much as possible|when they prove the claim|when appropriate/i);
+	});
+
+	test('doing tasks in read-only mode omits the compile and test gate', () => {
+		const section = buildDoingTasksSection({ allowEdits: false, allowTerminal: false });
+		assert.doesNotMatch(section, /compile and run the relevant tests/i);
+		assert.match(section, /read-only/i);
+	});
+
+	test('agent mode behavior requires compile and tests before saying done', () => {
+		assert.match(AGENT_MODE_BEHAVIOR, /compile and run tests before saying done/i);
+		assert.doesNotMatch(AGENT_MODE_BEHAVIOR, /when appropriate/i);
 	});
 
 	test('workspace skills tell the model to read matching skill files', () => {
