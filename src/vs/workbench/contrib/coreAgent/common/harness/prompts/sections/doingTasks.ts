@@ -12,9 +12,19 @@ export function buildDoingTasksSection(options: IDoingTasksSectionOptions): stri
 		'Do not add features, refactors, or improvements beyond what was asked.',
 		'If an approach fails, diagnose why before switching tactics.',
 		'Be careful not to introduce security vulnerabilities (OWASP top 10).',
-		'Before reporting complete, verify the original symptom — not only that files changed. Run tests or commands when they prove the claim.',
-		'Report outcomes faithfully — never claim success when output shows failures.',
 	];
+
+	if (options.allowEdits && options.allowTerminal) {
+		lines.push(
+			'Complete work end to end. Do not call a partial implementation done.',
+			'If you changed code, compile and run the relevant tests before saying done. If the project has no compile step or test command, say so instead of claiming done. Skip this only when the user explicitly asks not to run those checks.',
+		);
+	}
+
+	lines.push(
+		'Before reporting complete, verify the original symptom — not only that files changed.',
+		'Report outcomes faithfully — never claim success when output shows failures.',
+	);
 
 	if (!options.allowEdits) {
 		lines.push('You are in read-only mode: do not edit files or run terminal commands.');

@@ -34,6 +34,8 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.match(prompt, /# Bias to action/);
 		assert.match(prompt, /# Workspace skills/);
 		assert.match(prompt, /# User-facing changes/);
+		assert.match(prompt, /end to end/i);
+		assert.match(prompt, /compile and run the relevant tests before saying done/i);
 		assert.ok(prompt.indexOf('# Workspace skills') < idx);
 		assert.ok(prompt.indexOf('# User-facing changes') < idx);
 	});
@@ -43,6 +45,7 @@ suite('CoreAgent prompt snapshots', () => {
 		const prompt = buildCoreAgentPlanModePrompt(context);
 		assert.match(prompt, /# Workspace skills/);
 		assert.doesNotMatch(prompt, /# User-facing changes/);
+		assert.doesNotMatch(prompt, /compile and run the relevant tests before saying done/i);
 	});
 
 	test('plan prompt includes plan structure guidance', () => {
