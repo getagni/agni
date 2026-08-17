@@ -7,7 +7,7 @@ import './media/part.css';
 import './media/floatingPanels.css';
 import { Component } from '../common/component.js';
 import { IThemeService, IColorTheme } from '../../platform/theme/common/themeService.js';
-import { Dimension, size, IDimension, getActiveDocument, prepend, IDomPosition } from '../../base/browser/dom.js';
+import { Dimension, size, IDimension, getActiveDocument, prepend, IDomPosition, hide, show } from '../../base/browser/dom.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
 import { ISerializableView, IViewSize } from '../../base/browser/ui/grid/grid.js';
 import { Event, Emitter } from '../../base/common/event.js';
@@ -160,6 +160,24 @@ export abstract class Part<MementoType extends object = object> extends Componen
 		}
 	}
 
+	/**
+	 * Show or hide the part title strip and reclaim its layout height.
+	 * CSS `display: none` alone is not enough: PartLayout still reserves title height.
+	 */
+	protected setTitleVisible(visible: boolean): void {
+		if (this.titleArea) {
+			if (visible) {
+				show(this.titleArea);
+			} else {
+				hide(this.titleArea);
+			}
+		}
+
+		this.parent?.classList.toggle('title-hidden', !visible);
+		this.partLayout?.setTitleVisibility(visible);
+		this.relayout();
+	}
+
 	private relayout() {
 		const dimension = this.getRelayoutDimension();
 		if (dimension && this.contentPosition) {
@@ -223,8 +241,11 @@ class PartLayout {
 
 	private headerVisible: boolean = false;
 	private footerVisible: boolean = false;
+	private titleVisible: boolean;
 
-	constructor(private options: IPartOptions, private contentArea: HTMLElement | undefined) { }
+	constructor(private options: IPartOptions, private contentArea: HTMLElement | undefined) {
+		this.titleVisible = !!options.hasTitle;
+	}
 
 	layout(width: number, height: number): ILayoutContentResult {
 
@@ -234,7 +255,7 @@ class PartLayout {
 		// calculation stays in sync. Uses the same `.closest('.style-override')`
 		// check as EditorTabsControl.tabHeight.
 		let titleSize: Dimension;
-		if (this.options.hasTitle) {
+		if (this.titleVisible) {
 			const isStyleOverride = !!this.contentArea?.closest('.style-override');
 			const titleHeight = isStyleOverride ? PartLayout.TITLE_HEIGHT_STYLE_OVERRIDE : PartLayout.TITLE_HEIGHT;
 			titleSize = new Dimension(width, Math.min(height, titleHeight));
@@ -280,6 +301,10 @@ class PartLayout {
 
 	setHeaderVisibility(visible: boolean): void {
 		this.headerVisible = visible;
+	}
+
+	setTitleVisibility(visible: boolean): void {
+		this.titleVisible = visible;
 	}
 }
 

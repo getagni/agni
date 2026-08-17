@@ -8,6 +8,10 @@
 	visibility: hidden !important;
 }
 
+.monaco-workbench .part.auxiliarybar.title-hidden > .content > .monaco-progress-container {
+	top: 0;
+}
+
 .monaco-workbench .part.auxiliarybar > .content .monaco-editor,
 .monaco-workbench .part.auxiliarybar > .content .monaco-editor .margin,
 .monaco-workbench .part.auxiliarybar > .content .monaco-editor .monaco-editor-background {

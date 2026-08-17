@@ -135,6 +135,9 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 
 		this.configuration = this.resolveConfiguration();
 
+		this._register(this.onDidPaneCompositeOpen(() => this.syncTitleStripForActiveComposite()));
+		this._register(this.onDidPaneCompositeClose(() => this.syncTitleStripForActiveComposite()));
+
 		this._register(configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration(LayoutSettings.ACTIVITY_BAR_LOCATION)) {
 				this.configuration = this.resolveConfiguration();
@@ -146,6 +149,25 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 				this.onDidChangeActivityBarLocation();
 			}
 		}));
+	}
+
+	override create(parent: HTMLElement): void {
+		super.create(parent);
+		this.syncTitleStripForActiveComposite();
+	}
+
+	/**
+	 * Session tabs already map conversations and start a new one. The part title
+	 * ("CHAT" + new/more/maximize/close) is a second chrome row above them.
+	 * Keep the title for any other auxiliary-bar composite.
+	 *
+	 * Id is ChatViewContainerId (`workbench.panel.chat`); inlined so this part
+	 * does not import chat contrib.
+	 */
+	private syncTitleStripForActiveComposite(): void {
+		const chatViewContainerId = 'workbench.panel.chat';
+		const activeId = this.getActivePaneComposite()?.getId();
+		this.setTitleVisible(!!activeId && activeId !== chatViewContainerId);
 	}
 
 	private onDidChangeAutoHideViewContainers(e: { before: number; after: number }): void {
