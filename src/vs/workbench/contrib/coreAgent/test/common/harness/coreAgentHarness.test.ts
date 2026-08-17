@@ -215,8 +215,16 @@ suite('CoreAgentHarness', () => {
 				}),
 			} as any,
 			{
-				readFile: async () => ({ value: VSBuffer.fromString('Use the launch skill.') }),
-			} as IFileService,
+				readFile: async (uri: URI) => {
+					if (uri.path.endsWith('/AGENTS.md')) {
+						return { value: VSBuffer.fromString('Use the launch skill.') };
+					}
+					throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+				},
+				resolve: async () => {
+					throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+				},
+			} as unknown as IFileService,
 			{ error: () => { }, warn: () => { } } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
@@ -236,6 +244,84 @@ suite('CoreAgentHarness', () => {
 		const boundary = systemPrompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
 		assert.ok(systemPrompt.indexOf('Use the launch skill.') > boundary);
 	});
+
+	test('run appends a workspace skills index to the system prompt', async () => {
+		let systemPrompt = '';
+		const ws = URI.file('/ws');
+		/* eslint-disable local/code-no-any-casts */
+		const harness = new CoreAgentHarness(
+			{
+				sendChatRequest: async (_id: unknown, _ext: unknown, messages: { role: number; content: { type: string; value: string }[] }[]) => {
+					systemPrompt = messages[0]?.content[0]?.value ?? '';
+					return createMockResponse([{ type: 'text', value: 'Done.' }]);
+				},
+				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
+			} as any,
+			testDisposables.add(new MockLanguageModelToolsService()),
+			{
+				getSession: () => ({
+					getRequests: () => [{ id: 'req-1', modeInfo: { kind: ChatModeKind.Agent } }],
+				}),
+			} as any,
+			{
+				getWorkspace: () => ({
+					folders: [{ name: 'vscode', uri: ws }],
+				}),
+			} as any,
+			{
+				readFile: async (uri: URI) => {
+					if (uri.path.endsWith('/launch/SKILL.md')) {
+						return { value: VSBuffer.fromString('---\nname: launch\ndescription: Boot the app.\n---\n# body\n') };
+					}
+					throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+				},
+				resolve: async (uri: URI) => {
+					const path = uri.path;
+					const dir = (resource: URI, children: string[], childIsDir: boolean) => ({
+						resource,
+						name: resource.path.split('/').pop() ?? '',
+						isFile: false,
+						isDirectory: true,
+						isSymbolicLink: false,
+						children: children.map(name => ({
+							resource: URI.joinPath(resource, name),
+							name,
+							isFile: !childIsDir,
+							isDirectory: childIsDir,
+							isSymbolicLink: false,
+							children: undefined,
+						})),
+					});
+					if (path === '/ws/.agents/skills') {
+						return dir(uri, ['launch'], true);
+					}
+					if (path === '/ws/.agents/skills/launch/SKILL.md') {
+						return { resource: uri, name: 'SKILL.md', isFile: true, isDirectory: false, isSymbolicLink: false, children: undefined };
+					}
+					throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+				},
+			} as unknown as IFileService,
+			{ error: () => { }, warn: () => { } } as any,
+		);
+		/* eslint-enable local/code-no-any-casts */
+
+		await harness.run({
+			sessionResource: URI.parse('chat:/session'),
+			requestId: 'req-1',
+			agentId: 'core-agent.hello',
+			message: 'hello',
+			variables: { variables: [] },
+			/* eslint-disable-next-line local/code-no-any-casts */
+			location: 0 as any,
+		}, () => { }, [], CancellationToken.None);
+
+		assert.match(systemPrompt, /# Workspace skills \(index\)/);
+		assert.match(systemPrompt, /launch: Boot the app\./);
+		assert.match(systemPrompt, /`\.agents\/skills\/launch\/SKILL\.md`/);
+		const boundary = systemPrompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
+		assert.ok(systemPrompt.indexOf('# Workspace skills (index)') > boundary);
+		assert.doesNotMatch(systemPrompt, /# body/);
+	});
 });
 
 function missingAgentsMdFileService(): IFileService {
@@ -243,7 +329,10 @@ function missingAgentsMdFileService(): IFileService {
 		readFile: async () => {
 			throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
 		},
-	} as IFileService;
+		resolve: async () => {
+			throw new FileOperationError('not found', FileOperationResult.FILE_NOT_FOUND);
+		},
+	} as unknown as IFileService;
 }
 
 function createMockResponse(parts: IChatResponsePart[]): ILanguageModelChatResponse {

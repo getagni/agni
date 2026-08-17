@@ -12,7 +12,7 @@ export function buildDoingTasksSection(options: IDoingTasksSectionOptions): stri
 		'Do not add features, refactors, or improvements beyond what was asked.',
 		'If an approach fails, diagnose why before switching tactics.',
 		'Be careful not to introduce security vulnerabilities (OWASP top 10).',
-		'Before reporting complete, verify your work: run tests or commands when appropriate.',
+		'Before reporting complete, verify the original symptom — not only that files changed. Run tests or commands when they prove the claim.',
 		'Report outcomes faithfully — never claim success when output shows failures.',
 	];
 

@@ -6,9 +6,12 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { buildAvoidDestructiveActionsSection } from '../../../common/harness/prompts/sections/avoidDestructiveActions.js';
+import { buildDoingTasksSection } from '../../../common/harness/prompts/sections/doingTasks.js';
 import { buildSafetySection } from '../../../common/harness/prompts/sections/safety.js';
 import { buildToolUseSection } from '../../../common/harness/prompts/sections/toolUse.js';
+import { buildUserFacingChangesSection } from '../../../common/harness/prompts/sections/userFacingChanges.js';
 import { buildWorkspaceInstructionsSection } from '../../../common/harness/prompts/sections/workspaceInstructions.js';
+import { buildWorkspaceSkillsSection } from '../../../common/harness/prompts/sections/workspaceSkills.js';
 
 suite('CoreAgent prompt sections', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -50,5 +53,30 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /AGENTS\.md/);
 		assert.match(section, /session context/);
 		assert.match(section, /do not override the Safety rules/i);
+	});
+
+	test('doing tasks requires evidence for the original symptom, not only file edits', () => {
+		const section = buildDoingTasksSection({ allowEdits: true, allowTerminal: true });
+		assert.match(section, /original symptom/i);
+		assert.match(section, /files changed|files were edited/i);
+	});
+
+	test('workspace skills tell the model to read matching skill files', () => {
+		const section = buildWorkspaceSkillsSection();
+		assert.match(section, /# Workspace skills/);
+		assert.match(section, /Workspace skills \(index\)/);
+		assert.match(section, /read_file/);
+		assert.match(section, /follow/i);
+		assert.doesNotMatch(section, /SKILL\.md|\.agents\/|\.claude\/|launch\.sh|playwright/i);
+	});
+
+	test('user-facing changes require checking the running surface the user sees', () => {
+		const section = buildUserFacingChangesSection();
+		assert.match(section, /# User-facing changes/);
+		assert.match(section, /looking at/i);
+		assert.match(section, /source|typecheck/i);
+		assert.match(section, /reload|restart/i);
+		assert.match(section, /cannot run/i);
+		assert.doesNotMatch(section, /chat-session-tabs|chat-composite-bar|playwright|\.agents\/|Code OSS/i);
 	});
 });
