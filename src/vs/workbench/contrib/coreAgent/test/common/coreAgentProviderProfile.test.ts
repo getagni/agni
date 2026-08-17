@@ -5,14 +5,19 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { resolveCoreAgentApiModelId, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
+import { CORE_AGENT_DEFAULT_MODEL_ID, resolveCoreAgentApiModelId, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
 import { resolveCoreAgentProviderProfile } from '../../common/coreAgentProviderProfile.js';
 import { buildChatCompletionsRequestBody } from '../../common/openAiChatCompletions.js';
 
 suite('CoreAgent providerProfile', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('CORE_AGENT_DEFAULT_MODEL_ID is GLM 5.2', () => {
+		assert.strictEqual(CORE_AGENT_DEFAULT_MODEL_ID, 'z-ai/glm-5.2');
+	});
+
 	test('resolveCoreAgentProviderProfile matches GLM models', () => {
+		assert.strictEqual(resolveCoreAgentProviderProfile('z-ai/glm-5.2').id, 'openrouter-glm');
 		assert.strictEqual(resolveCoreAgentProviderProfile('z-ai/glm-4.7').id, 'openrouter-glm');
 		assert.strictEqual(resolveCoreAgentProviderProfile('glm-4-flash').id, 'openrouter-glm');
 	});
@@ -27,16 +32,22 @@ suite('CoreAgent providerProfile', () => {
 	});
 
 	test('buildChatCompletionsRequestBody applies GLM parallel_tool_calls=false', () => {
-		const profile = resolveCoreAgentProviderProfile('z-ai/glm-4.7');
-		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-4.7', [{ role: 'user', content: 'hi' }], true, {
+		const profile = resolveCoreAgentProviderProfile('z-ai/glm-5.2');
+		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-5.2', [{ role: 'user', content: 'hi' }], true, {
 			tools: [{ type: 'function', function: { name: 'grep_search', description: 'search', parameters: { type: 'object', properties: {} } } }],
 		}, profile));
 		assert.strictEqual(body.parallel_tool_calls, false);
 	});
 
-	test('resolveCoreAgentApiModelId appends :floor for OpenRouter GLM models', () => {
-		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-4.7', 'openrouter-glm'), 'z-ai/glm-4.7:floor');
-		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-4.7:floor', 'openrouter-glm'), 'z-ai/glm-4.7:floor');
+	test('buildChatCompletionsRequestBody prefers DeepInfra then CoreWeave for GLM', () => {
+		const profile = resolveCoreAgentProviderProfile('z-ai/glm-5.2');
+		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-5.2', [{ role: 'user', content: 'hi' }], true, undefined, profile));
+		assert.deepStrictEqual(body.provider, { order: ['deepinfra', 'coreweave'] });
+	});
+
+	test('resolveCoreAgentApiModelId does not append :floor for OpenRouter GLM models', () => {
+		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-5.2', 'openrouter-glm'), 'z-ai/glm-5.2');
+		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-5.2:floor', 'openrouter-glm'), 'z-ai/glm-5.2');
 		assert.strictEqual(resolveCoreAgentApiModelId('gpt-4o-mini', 'openai-default'), 'gpt-4o-mini');
 	});
 
