@@ -33,6 +33,14 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /run_shell/);
 	});
 
+	test('toolUse section says unscoped source reads are rejected until index provides ranges', () => {
+		const section = buildToolUseSection({ mode: 'agent' });
+		assert.match(section, /ALWAYS/);
+		assert.match(section, /rejected/);
+		assert.match(section, /same batch/);
+		assert.match(section, /offset/);
+	});
+
 	test('toolUse agent section includes todo tracking guidance', () => {
 		const section = buildToolUseSection({ mode: 'agent' });
 		assert.match(section, /manage_todo_list/);

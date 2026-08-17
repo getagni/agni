@@ -22,7 +22,8 @@ import {
 	ToolProgress,
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
-import { CORE_AGENT_READ_FILE_TOOL_ID } from '../coreAgentConstants.js';
+import { languageFromFilePath } from '../codeIndex/codeIndex.js';
+import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 import { clampLineRange, createCoreAgentToolErrorResult, formatFileContentsWithLineNumbers, formatMissingParameterError, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 
 export interface ICoreAgentReadFileParams {
@@ -35,16 +36,16 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read file contents with optional line range. Prefer index first on source files, then read_file with offset/limit. Use instead of cat/head/tail. REQUIRED: "filePath". Example: read_file({"filePath":"src/foo.ts","offset":10,"limit":40})',
+	modelDescription: 'Read a line range from a file. ALWAYS call index first on source files (.ts, .js, .py, .rs, ...), then pass offset and limit from the skeleton. offset and limit are REQUIRED. Example: read_file({"filePath":"src/foo.ts","offset":10,"limit":40})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
-		required: ['filePath'],
+		required: ['filePath', 'offset', 'limit'],
 		properties: {
 			filePath: { type: 'string', description: 'Absolute or workspace-relative path to the file.' },
-			offset: { type: 'number', description: '1-based line number to start reading from.' },
-			limit: { type: 'number', description: 'Maximum number of lines to read.' },
+			offset: { type: 'number', description: '1-based line number to start reading from. Get this from index on source files.' },
+			limit: { type: 'number', description: 'Maximum number of lines to read. Get the range size from index on source files.' },
 		},
 	},
 };
@@ -78,7 +79,7 @@ export class CoreAgentReadFileTool implements IToolImpl {
 			return createCoreAgentToolErrorResult(formatMissingParameterError(
 				'read_file',
 				'filePath',
-				'read_file({ "filePath": "src/foo.ts" })',
+				'read_file({ "filePath": "src/foo.ts", "offset": 10, "limit": 40 })',
 				'read_file({ "filePath": "package.json" })',
 			));
 		}
@@ -104,8 +105,18 @@ export class CoreAgentReadFileTool implements IToolImpl {
 			return createCoreAgentToolErrorResult(localize('coreAgent.readFile.isDirectory', '{0} is a directory.', uri.fsPath));
 		}
 
-		const offset = typeof params.offset === 'number' ? params.offset : undefined;
-		const limit = typeof params.limit === 'number' ? params.limit : undefined;
+		const offset = readPositiveInt(params.offset);
+		const limit = readPositiveInt(params.limit);
+		if (languageFromFilePath(uri.path) && (offset === undefined || limit === undefined)) {
+			const { indexFile, readFile } = CORE_AGENT_TOOL_OPENAI_NAMES;
+			return createCoreAgentToolErrorResult(localize(
+				'coreAgent.readFile.indexFirst',
+				'Do not read source files without offset and limit. Call {0}({{ "filePath": "{2}" }}) first to get line ranges, then {1}({{ "filePath": "{2}", "offset": 10, "limit": 40 }}).',
+				indexFile,
+				readFile,
+				filePath,
+			));
+		}
 
 		const content = await this._fileService.readFile(uri, undefined, token);
 		const text = content.value.toString();
@@ -125,4 +136,11 @@ export class CoreAgentReadFileTool implements IToolImpl {
 		}
 		throw new Error(localize('coreAgent.pathOutsideWorkspace', 'Path is outside the workspace: {0}', uri.fsPath));
 	}
+}
+
+function readPositiveInt(value: unknown): number | undefined {
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) {
+		return undefined;
+	}
+	return Math.floor(value);
 }
