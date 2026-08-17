@@ -30,6 +30,7 @@ import {
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
 import { formatWorkspaceAgentsMdSection, loadWorkspaceAgentsMd } from './coreAgentAgentsMd.js';
+import { formatWorkspaceSkillsIndexSection, loadWorkspaceSkills } from './coreAgentWorkspaceSkills.js';
 import { CoreAgentHarnessMode, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions } from './coreAgentHarnessTypes.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
 import { normalizeToolParameters } from '../tools/coreAgentToolUtils.js';
@@ -86,20 +87,20 @@ export class CoreAgentHarness {
 			this._logService.warn(`[CoreAgent] No tools resolved for mode ${mode}; model will not receive tool schemas.`);
 		}
 
-		const agentsMdSection = formatWorkspaceAgentsMdSection(
-			await loadWorkspaceAgentsMd(
-				this._fileService,
-				this._workspaceContextService.getWorkspace().folders,
-				this._logService,
-				token,
-			),
-		);
+		const folders = this._workspaceContextService.getWorkspace().folders;
+		const [agentsEntries, skillEntries] = await Promise.all([
+			loadWorkspaceAgentsMd(this._fileService, folders, this._logService, token),
+			loadWorkspaceSkills(this._fileService, folders, this._logService, token),
+		]);
+		const agentsMdSection = formatWorkspaceAgentsMdSection(agentsEntries);
+		const skillsIndexSection = formatWorkspaceSkillsIndexSection(skillEntries);
 		const systemPrompt = buildCoreAgentSystemPrompt(
 			mode,
 			this._workspaceContextService,
 			request.workingDirectory,
 			planContext,
 			agentsMdSection,
+			skillsIndexSection,
 		);
 		const messages: IChatMessage[] = [
 			{

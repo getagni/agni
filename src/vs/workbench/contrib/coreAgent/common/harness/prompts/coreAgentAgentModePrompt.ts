@@ -11,7 +11,9 @@ import { buildOutputEfficiencySection } from './sections/outputEfficiency.js';
 import { buildSafetySection } from './sections/safety.js';
 import { buildSystemRulesSection } from './sections/systemRules.js';
 import { buildToolUseSection } from './sections/toolUse.js';
+import { buildUserFacingChangesSection } from './sections/userFacingChanges.js';
 import { buildWorkspaceInstructionsSection } from './sections/workspaceInstructions.js';
+import { buildWorkspaceSkillsSection } from './sections/workspaceSkills.js';
 import {
 	AGENT_MODE_BEHAVIOR,
 	assemblePrompt,
@@ -27,6 +29,7 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 		context.workspaceLine,
 		context.cwdLine,
 		context.planContext ? `Approved implementation plan:\n${context.planContext}` : undefined,
+		context.skillsIndexSection,
 		context.agentsMdSection,
 	];
 
@@ -36,7 +39,9 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildSafetySection(),
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
+			buildWorkspaceSkillsSection(),
 			buildDoingTasksSection({ allowEdits: true, allowTerminal: true }),
+			buildUserFacingChangesSection(),
 			buildBiasToActionSection(),
 			buildActionsWithCareSection(),
 			buildAvoidDestructiveActionsSection(),

@@ -8,6 +8,7 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { formatWorkspaceAgentsMdSection } from '../../../common/harness/coreAgentAgentsMd.js';
+import { formatWorkspaceSkillsIndexSection } from '../../../common/harness/coreAgentWorkspaceSkills.js';
 import { CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY, buildCoreAgentPromptContext } from '../../../common/harness/prompts/coreAgentPromptShared.js';
 import { buildCoreAgentAgentModePrompt } from '../../../common/harness/prompts/coreAgentAgentModePrompt.js';
 import { buildCoreAgentPlanModePrompt } from '../../../common/harness/prompts/coreAgentPlanModePrompt.js';
@@ -31,6 +32,17 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.match(prompt, /# Avoid destructive actions/);
 		assert.match(prompt, /# Using tools/);
 		assert.match(prompt, /# Bias to action/);
+		assert.match(prompt, /# Workspace skills/);
+		assert.match(prompt, /# User-facing changes/);
+		assert.ok(prompt.indexOf('# Workspace skills') < idx);
+		assert.ok(prompt.indexOf('# User-facing changes') < idx);
+	});
+
+	test('plan prompt includes workspace skills but not user-facing implementation rules', () => {
+		const context = buildCoreAgentPromptContext(workspaceService, undefined);
+		const prompt = buildCoreAgentPlanModePrompt(context);
+		assert.match(prompt, /# Workspace skills/);
+		assert.doesNotMatch(prompt, /# User-facing changes/);
 	});
 
 	test('plan prompt includes plan structure guidance', () => {
@@ -73,5 +85,26 @@ suite('CoreAgent prompt snapshots', () => {
 		const prompt = buildCoreAgentAgentModePrompt(context);
 		assert.doesNotMatch(prompt, /# Workspace agent instructions \(AGENTS\.md\)/);
 		assert.match(prompt, /# Workspace instructions/);
+	});
+
+	test('agent prompt keeps skills instructions static and the index after the boundary', () => {
+		const context = {
+			...buildCoreAgentPromptContext(workspaceService, undefined),
+			skillsIndexSection: formatWorkspaceSkillsIndexSection([
+				{ name: 'launch', description: 'Boot the app.', filePath: '.agents/skills/launch/SKILL.md' },
+			]),
+		};
+		const prompt = buildCoreAgentAgentModePrompt(context);
+		const idx = prompt.indexOf(CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY);
+		assert.ok(prompt.indexOf('# Workspace skills') < idx);
+		assert.ok(prompt.indexOf('# Workspace skills (index)') > idx);
+		assert.ok(prompt.indexOf('.agents/skills/launch/SKILL.md') > idx);
+	});
+
+	test('omits skills index when none was loaded', () => {
+		const context = buildCoreAgentPromptContext(workspaceService, undefined);
+		const prompt = buildCoreAgentAgentModePrompt(context);
+		assert.doesNotMatch(prompt, /# Workspace skills \(index\)/);
+		assert.match(prompt, /# Workspace skills/);
 	});
 });

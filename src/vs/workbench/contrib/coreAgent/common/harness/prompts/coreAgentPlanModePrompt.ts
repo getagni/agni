@@ -10,6 +10,7 @@ import { buildSafetySection } from './sections/safety.js';
 import { buildSystemRulesSection } from './sections/systemRules.js';
 import { buildToolUseSection } from './sections/toolUse.js';
 import { buildWorkspaceInstructionsSection } from './sections/workspaceInstructions.js';
+import { buildWorkspaceSkillsSection } from './sections/workspaceSkills.js';
 import {
 	assemblePrompt,
 	buildEnvironmentSection,
@@ -22,6 +23,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 		buildEnvironmentSection(context),
 		context.workspaceLine,
 		context.cwdLine,
+		context.skillsIndexSection,
 		context.agentsMdSection,
 	];
 
@@ -31,6 +33,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 			buildSafetySection(),
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
+			buildWorkspaceSkillsSection(),
 			buildDoingTasksSection({ allowEdits: false, allowTerminal: false }),
 			buildToolUseSection({ mode: 'plan' }),
 			buildOutputEfficiencySection(),
