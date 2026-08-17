@@ -7,7 +7,7 @@ export function buildDoingTasksSection(options: IDoingTasksSectionOptions): stri
 	const lines = [
 		'# Doing tasks',
 		'The user primarily requests software engineering tasks: bugs, features, refactors, explanations, and more.',
-		'Do not propose changes to code you have not read. Read it first.',
+		'Do not propose changes to code you have not inspected. ALWAYS index source files first, then read_file with offset/limit for the ranges you need.',
 		'Do not create files unless absolutely necessary. Prefer editing existing files.',
 		'Do not add features, refactors, or improvements beyond what was asked.',
 		'If an approach fails, diagnose why before switching tactics.',

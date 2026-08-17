@@ -27,7 +27,7 @@ export const CoreAgentIndexFileToolData: IToolData = {
 	id: CORE_AGENT_INDEX_FILE_TOOL_ID,
 	toolReferenceName: 'index',
 	displayName: localize('coreAgent.indexFile.displayName', 'Index File'),
-	modelDescription: 'Return a compact skeleton of a source file: imports, types, and function signatures with [start-end] line ranges. Use FIRST before read_file, then read only the ranges you need. REQUIRED: "filePath". Falls back: use read_file on unsupported languages.',
+	modelDescription: 'ALWAYS use this before read_file on source files. Returns a compact skeleton: imports, types, and function signatures with [start-end] line ranges. Then read_file only those ranges. REQUIRED: "filePath". Falls back: use read_file with offset/limit on unsupported languages.',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -125,7 +125,7 @@ export class CoreAgentIndexFileTool implements IToolImpl {
 		if (!root) {
 			return createCoreAgentToolErrorResult(localize(
 				'coreAgent.indexFile.parseFailed',
-				'Could not parse {0}. Use the read_file tool instead.',
+				'Could not parse {0}. Use read_file with offset/limit instead.',
 				uri.fsPath,
 			));
 		}
@@ -134,7 +134,7 @@ export class CoreAgentIndexFileTool implements IToolImpl {
 		if (!skeleton) {
 			return createToolSimpleTextResult(localize(
 				'coreAgent.indexFile.empty',
-				'No indexable structure in {0}. Use read_file instead.',
+				'No indexable structure in {0}. Use read_file with offset/limit instead.',
 				uri.fsPath,
 			));
 		}
