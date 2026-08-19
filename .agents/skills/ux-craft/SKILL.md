@@ -55,7 +55,7 @@ Find the surface in code (component, CSS, layout parent). Then **look at it in t
 - Chat panel / session tabs / agent sessions list → main workbench (no `--agents`).
 - Agents window chrome → `--agents`.
 
-**REQUIRED SUB-SKILL:** Use `launch` to boot Code OSS, attach Playwright, run the ready script, then screenshot. Save under `screenshots/`. Capture the surface in a realistic state (not an empty lab unless emptiness *is* the bug).
+**REQUIRED SUB-SKILL:** Use `launch` to boot Code OSS, attach Playwright, run the ready script, then screenshot. Save under `screenshots/`. Capture the surface in a realistic state (not an empty lab unless emptiness *is* the bug). After you have Read and analysed a capture, **delete it** (and empty parent dirs). Do not leave PNGs in the repo.
 
 Measure against neighbors, not against the request:
 
@@ -124,4 +124,4 @@ Lead with the **feeling you restored** and the **real problem**, not the pixel.
 
 > "The tabs didn't feel like they belonged to the pane — they were a different height than the + button and the active tab was competing with the conversation. They now share a 24px row, the active tab is a quieter weight shift, and overflow ellipsizes."
 
-Attach before/after screenshots. If you did not see it running, do not say it looks good.
+Attach before/after screenshots in the reply (Read the PNGs), then **delete them**. If you did not see it running, do not say it looks good.

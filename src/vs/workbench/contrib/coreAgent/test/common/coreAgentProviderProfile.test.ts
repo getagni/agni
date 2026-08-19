@@ -31,6 +31,15 @@ suite('CoreAgent providerProfile', () => {
 		assert.strictEqual(resolveCoreAgentProviderProfile('some-other-model').id, 'generic-openai');
 	});
 
+	test('buildChatCompletionsRequestBody enables parallel tool calls for OpenAI models', () => {
+		const profile = resolveCoreAgentProviderProfile('gpt-4o');
+		const body = JSON.parse(buildChatCompletionsRequestBody('gpt-4o', [{ role: 'user', content: 'hi' }], true, {
+			tools: [{ type: 'function', function: { name: 'read_file', description: 'read', parameters: { type: 'object', properties: {} } } }],
+		}, profile));
+		assert.strictEqual(body.parallel_tool_calls, true);
+		assert.strictEqual(body.max_parallel_tool_calls, 8);
+	});
+
 	test('buildChatCompletionsRequestBody applies GLM parallel_tool_calls=false', () => {
 		const profile = resolveCoreAgentProviderProfile('z-ai/glm-5.2');
 		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-5.2', [{ role: 'user', content: 'hi' }], true, {

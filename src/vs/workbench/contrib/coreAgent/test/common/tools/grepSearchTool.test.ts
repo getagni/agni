@@ -34,36 +34,36 @@ suite('CoreAgent grepSearchTool', () => {
 	});
 
 	suite('parseGrepSearchParams', () => {
-		test('defaults to regex search', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo' }), { ok: true, query: 'foo', isRegexp: true });
+		test('defaults to literal search', () => {
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo' }), { ok: true, query: 'foo', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('accepts nested input.query', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ input: { query: 'nested' } }), { ok: true, query: 'nested', isRegexp: true });
+			assert.deepStrictEqual(parseGrepSearchParams({ input: { query: 'nested' } }), { ok: true, query: 'nested', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('parses JSON string parameters', () => {
-			assert.deepStrictEqual(parseGrepSearchParams('{"query":"abc"}'), { ok: true, query: 'abc', isRegexp: true });
+			assert.deepStrictEqual(parseGrepSearchParams('{"query":"abc"}'), { ok: true, query: 'abc', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('opts out of regex with isRegexp false', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.bar', isRegexp: false }), { ok: true, query: 'foo.bar', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.bar', isRegexp: false }), { ok: true, query: 'foo.bar', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('accepts isRegExp alias for literal search', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', isRegExp: false }), { ok: true, query: 'foo', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', isRegExp: false }), { ok: true, query: 'foo', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('accepts regex alias for literal search', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regex: false }), { ok: true, query: 'foo', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regex: false }), { ok: true, query: 'foo', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('accepts regexp alias for literal search', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regexp: false }), { ok: true, query: 'foo', isRegexp: false });
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo', regexp: false }), { ok: true, query: 'foo', isRegexp: false, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('keeps regex when explicitly enabled', () => {
-			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.*', isRegexp: true }), { ok: true, query: 'foo.*', isRegexp: true });
+			assert.deepStrictEqual(parseGrepSearchParams({ query: 'foo.*', isRegexp: true }), { ok: true, query: 'foo.*', isRegexp: true, path: undefined, include: undefined, exclude: undefined, maxResults: undefined, surroundingContext: undefined });
 		});
 
 		test('rejects empty parameters', () => {
@@ -136,7 +136,7 @@ suite('CoreAgent grepSearchTool', () => {
 			assert.match(getTextContent(result), /query/i);
 		});
 
-		test('searches with validated query as regex by default', async () => {
+		test('searches literally by default', async () => {
 			let capturedPattern: string | undefined;
 			let capturedIsRegExp: boolean | undefined;
 			const tool = createTool(query => {
@@ -150,7 +150,7 @@ suite('CoreAgent grepSearchTool', () => {
 				parameters: { query: 'needle' },
 			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
 			assert.strictEqual(capturedPattern, 'needle');
-			assert.strictEqual(capturedIsRegExp, true);
+			assert.strictEqual(capturedIsRegExp, false);
 			assert.match(getTextContent(result), /found it/);
 		});
 
