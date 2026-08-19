@@ -11,13 +11,18 @@ import { isToolResultInputOutputDetails, IToolData, IToolResultTextPart, stringi
 import { AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTools/manageTodoListTool.js';
 import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
+import { TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/taskCompleteTool.js';
 import {
+	CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_INDEX_FILE_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_READ_FILE_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
 	CORE_AGENT_RUN_SHELL_TOOL_ID,
+	CORE_AGENT_RUN_SUBAGENT_TOOL_ID,
+	CORE_AGENT_SHELL_JOB_TOOL_ID,
+	CORE_AGENT_TOOL_OPENAI_NAMES,
 } from '../coreAgentConstants.js';
 import { getToolOpenAiName } from '../openAiChatCompletions.js';
 import { CoreAgentHarnessMode } from './coreAgentHarnessTypes.js';
@@ -28,9 +33,12 @@ const CORE_AGENT_EXECUTION_TOOL_IDS: readonly string[] = [
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
+	CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	CORE_AGENT_RUN_SHELL_TOOL_ID,
+	CORE_AGENT_SHELL_JOB_TOOL_ID,
 	AskQuestionsToolId,
 	ManageTodoListToolToolId,
+	TaskCompleteToolId,
 ];
 
 const PLAN_TOOL_IDS: readonly string[] = [
@@ -57,10 +65,43 @@ export function resolveCoreAgentTools(mode: CoreAgentHarnessMode, allTools: Iter
 	const result: IToolData[] = [];
 	for (const tool of allTools) {
 		if (allowed.has(tool.id)) {
-			result.push(tool);
+			result.push(overlayCoreAgentToolData(tool));
 		}
 	}
 	return result;
+}
+
+function overlayCoreAgentToolData(tool: IToolData): IToolData {
+	if (tool.id === TaskCompleteToolId) {
+		return {
+			...tool,
+			toolReferenceName: CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete,
+			modelDescription: 'Signal verified completion of an autonomous task. Use when acceptance criteria are met and you can cite evidence tool-call IDs. Do not use after unresolved errors, incomplete todos, or mutations without post-change verification unless the user waived checks. REQUIRED: summary. Provide acceptanceCriteria and evidenceToolCallIds.',
+			inputSchema: {
+				type: 'object',
+				required: ['summary'],
+				properties: {
+					summary: { type: 'string', description: 'Brief summary of what was accomplished.' },
+					acceptanceCriteria: { type: 'array', items: { type: 'string' }, description: 'Criteria that were satisfied.' },
+					evidenceToolCallIds: { type: 'array', items: { type: 'string' }, description: 'Tool-call IDs that prove those criteria.' },
+					waivedChecks: { type: 'boolean', description: 'Set true only when the user explicitly waived verification.' },
+				},
+			},
+		};
+	}
+	if (tool.id === ManageTodoListToolToolId) {
+		return {
+			...tool,
+			modelDescription: 'Track outcome-based milestones with verification criteria. Use when the task has three or more distinct deliverables. Do not use for single-step edits or as a standalone/no-op round. Pair every update with real work in the same tool batch and include the complete todoList every time.',
+		};
+	}
+	if (tool.id === AskQuestionsToolId) {
+		return { ...tool, toolReferenceName: CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions };
+	}
+	if (tool.id === ReviewPlanToolId) {
+		return { ...tool, toolReferenceName: CORE_AGENT_TOOL_OPENAI_NAMES.reviewPlan };
+	}
+	return tool;
 }
 
 export function buildCoreAgentHistoryMessages(history: IChatAgentHistoryEntry[]): IChatMessage[] {
@@ -73,58 +114,78 @@ export function buildCoreAgentHistoryMessages(history: IChatAgentHistoryEntry[])
 			});
 		}
 
-		const assistantText: string[] = [];
-		const toolMessages: IChatMessage[] = [];
+		let pendingText: string[] = [];
+		let pendingTools: IChatResponseToolUsePart[] = [];
+		const consecutiveSerialized: IChatToolInvocationSerialized[] = [];
 
-		for (const part of entry.response) {
-			const responsePart = part as IChatProgressResponseContent;
-			if (responsePart.kind === 'markdownContent') {
-				const markdown = responsePart as IChatMarkdownContent;
-				const value = typeof markdown.content === 'string' ? markdown.content : markdown.content.value;
-				if (value) {
-					assistantText.push(value);
-				}
-			} else if (responsePart.kind === 'toolInvocationSerialized') {
-				const serialized = responsePart as IChatToolInvocationSerialized;
-				const toolUseParts: IChatMessagePart[] = [{
+		const flushAssistant = () => {
+			if (pendingText.length === 0 && pendingTools.length === 0) {
+				return;
+			}
+			messages.push(assistantMessageFromResponse(pendingText.join(''), pendingTools));
+			pendingText = [];
+			pendingTools = [];
+		};
+
+		const flushSerializedTools = () => {
+			if (consecutiveSerialized.length === 0) {
+				return;
+			}
+			for (const serialized of consecutiveSerialized) {
+				pendingTools.push({
 					type: 'tool_use',
 					name: getToolOpenAiName(serialized.toolId, toolIdToReferenceName(serialized.toolId)),
 					toolCallId: serialized.toolCallId,
 					parameters: extractSerializedToolParameters(serialized),
-				}];
-				toolMessages.push({
-					role: ChatMessageRole.Assistant,
-					content: toolUseParts,
 				});
+			}
+			flushAssistant();
+			for (const serialized of consecutiveSerialized) {
 				const toolResult = serializedToolResultToPart(serialized);
 				if (toolResult) {
-					toolMessages.push({
+					messages.push({
 						role: ChatMessageRole.User,
 						content: [toolResult],
 					});
 				}
 			}
-		}
+			consecutiveSerialized.length = 0;
+		};
 
-		if (assistantText.length > 0) {
-			messages.push({
-				role: ChatMessageRole.Assistant,
-				content: [{ type: 'text', value: assistantText.join('') }],
-			});
+		for (const part of entry.response) {
+			const responsePart = part as IChatProgressResponseContent;
+			if (responsePart.kind === 'markdownContent') {
+				flushSerializedTools();
+				const markdown = responsePart as IChatMarkdownContent;
+				const value = typeof markdown.content === 'string' ? markdown.content : markdown.content.value;
+				if (value) {
+					pendingText.push(value);
+				}
+			} else if (responsePart.kind === 'toolInvocationSerialized') {
+				consecutiveSerialized.push(responsePart as IChatToolInvocationSerialized);
+			}
 		}
-		messages.push(...toolMessages);
+		flushSerializedTools();
+		flushAssistant();
 	}
 	return messages;
 }
 
 function toolIdToReferenceName(toolId: string): string | undefined {
 	switch (toolId) {
-		case CORE_AGENT_READ_FILE_TOOL_ID: return 'read_file';
-		case CORE_AGENT_INDEX_FILE_TOOL_ID: return 'index';
-		case CORE_AGENT_GREP_SEARCH_TOOL_ID: return 'grep_search';
-		case CORE_AGENT_LIST_DIR_TOOL_ID: return 'list_dir';
-		case CORE_AGENT_REPLACE_STRING_TOOL_ID: return 'replace_string_in_file';
-		case CORE_AGENT_RUN_SHELL_TOOL_ID: return 'run_shell';
+		case CORE_AGENT_READ_FILE_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.readFile;
+		case CORE_AGENT_INDEX_FILE_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.indexFile;
+		case CORE_AGENT_GREP_SEARCH_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.grepSearch;
+		case CORE_AGENT_LIST_DIR_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.listDir;
+		case CORE_AGENT_REPLACE_STRING_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.replaceString;
+		case CORE_AGENT_APPLY_PATCH_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.applyPatch;
+		case CORE_AGENT_RUN_SHELL_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.runShell;
+		case CORE_AGENT_SHELL_JOB_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.runShellJob;
+		case CORE_AGENT_RUN_SUBAGENT_TOOL_ID: return CORE_AGENT_TOOL_OPENAI_NAMES.runSubagent;
+		case AskQuestionsToolId: return CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions;
+		case ReviewPlanToolId: return CORE_AGENT_TOOL_OPENAI_NAMES.reviewPlan;
+		case TaskCompleteToolId: return CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete;
+		case ManageTodoListToolToolId: return ManageTodoListToolToolId;
 		default: return undefined;
 	}
 }

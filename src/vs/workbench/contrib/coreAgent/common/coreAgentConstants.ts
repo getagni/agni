@@ -12,6 +12,9 @@ export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
 export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
 export const CORE_AGENT_RUN_SHELL_TOOL_ID = 'coreAgent_runShell';
+export const CORE_AGENT_APPLY_PATCH_TOOL_ID = 'coreAgent_applyPatch';
+export const CORE_AGENT_RUN_SUBAGENT_TOOL_ID = 'coreAgent_runSubagent';
+export const CORE_AGENT_SHELL_JOB_TOOL_ID = 'coreAgent_runShellJob';
 
 /** OpenAI function names exposed to the model (must match IToolData.toolReferenceName). */
 export const CORE_AGENT_TOOL_OPENAI_NAMES = {
@@ -21,6 +24,12 @@ export const CORE_AGENT_TOOL_OPENAI_NAMES = {
 	listDir: 'list_dir',
 	replaceString: 'replace_string_in_file',
 	runShell: 'run_shell',
+	applyPatch: 'apply_patch',
+	runSubagent: 'run_subagent',
+	runShellJob: 'run_shell_job',
+	taskComplete: 'task_complete',
+	askQuestions: 'askQuestions',
+	reviewPlan: 'reviewPlan',
 } as const;
 
 /** Refuse to index files larger than this; the model should read_file with offset/limit instead. */
@@ -33,8 +42,23 @@ export const CORE_AGENT_SHELL_DEFAULT_TIMEOUT_MS = 120_000;
 /** Maximum allowed shell command timeout in milliseconds. */
 export const CORE_AGENT_SHELL_MAX_TIMEOUT_MS = 600_000;
 
-export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 200;
+export const CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS = 80;
+export const CORE_AGENT_HARD_ITERATION_CAP = 80;
+export const CORE_AGENT_DEFAULT_SOFT_PROGRESS_BUDGET = 24;
 export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
+export const CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS = 8;
+export const CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS = 96_000;
+export const CORE_AGENT_STALL_NO_PROGRESS_LIMIT = 3;
+export const CORE_AGENT_READ_FILE_SMALL_MAX_LINES = 250;
+export const CORE_AGENT_READ_FILE_SMALL_MAX_BYTES = 32 * 1024;
+export const CORE_AGENT_MAX_SUBAGENT_TURNS = 16;
+export const CORE_AGENT_MAX_SUBAGENT_FANOUT = 2;
+export const CORE_AGENT_MAX_SUBAGENT_DEPTH = 1;
+
+export const CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY = 'chat.coreAgent.missionController';
+export const CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY = 'chat.coreAgent.parallelScheduler';
+export const CORE_AGENT_COMPACTION_CONFIG_KEY = 'chat.coreAgent.compaction';
+export const CORE_AGENT_SUBAGENTS_CONFIG_KEY = 'chat.coreAgent.subagents';
 
 /** Maximum grep match lines returned to the model in one tool call. */
 export const CORE_AGENT_GREP_MAX_MATCH_LINES = 100;

@@ -7,12 +7,14 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
+import { CoreAgentApplyPatchTool, CoreAgentApplyPatchToolData } from '../common/tools/applyPatchTool.js';
 import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData } from '../common/tools/grepSearchTool.js';
 import { CoreAgentIndexFileTool, CoreAgentIndexFileToolData } from '../common/tools/indexFileTool.js';
 import { CoreAgentListDirTool, CoreAgentListDirToolData } from '../common/tools/listDirTool.js';
 import { CoreAgentReadFileTool, CoreAgentReadFileToolData } from '../common/tools/readFileTool.js';
 import { CoreAgentReplaceStringTool, CoreAgentReplaceStringToolData } from '../common/tools/replaceStringTool.js';
 import { CoreAgentRunShellTool, CoreAgentRunShellToolData } from '../common/tools/runShellTool.js';
+import { CoreAgentRunShellJobTool, CoreAgentRunShellJobToolData } from '../common/tools/runShellJobTool.js';
 
 export class CoreAgentToolsContribution extends Disposable implements IWorkbenchContribution {
 
@@ -42,8 +44,16 @@ export class CoreAgentToolsContribution extends Disposable implements IWorkbench
 		const replaceStringTool = instantiationService.createInstance(CoreAgentReplaceStringTool);
 		this._register(toolsService.registerTool(CoreAgentReplaceStringToolData, replaceStringTool));
 
+		const applyPatchTool = instantiationService.createInstance(CoreAgentApplyPatchTool);
+		this._register(toolsService.registerTool(CoreAgentApplyPatchToolData, applyPatchTool));
+
 		const runShellTool = instantiationService.createInstance(CoreAgentRunShellTool);
 		this._register(toolsService.registerTool(CoreAgentRunShellToolData, runShellTool));
+
+		const runShellJobTool = new CoreAgentRunShellJobTool();
+		this._register(toolsService.registerTool(CoreAgentRunShellJobToolData, runShellJobTool));
+
+		// run_subagent is kept in common/tools but not registered until a nested harness exists.
 	}
 }
 

@@ -10,11 +10,14 @@ import { ReviewPlanToolId } from '../../../../chat/common/tools/builtinTools/rev
 import { CoreAgentHarnessMode } from '../../../common/harness/coreAgentHarnessTypes.js';
 import { getCoreAgentToolIdsForMode } from '../../../common/harness/coreAgentToolSelector.js';
 import {
+	CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	CORE_AGENT_LIST_DIR_TOOL_ID,
 	CORE_AGENT_READ_FILE_TOOL_ID,
 	CORE_AGENT_REPLACE_STRING_TOOL_ID,
 	CORE_AGENT_RUN_SHELL_TOOL_ID,
+	CORE_AGENT_RUN_SUBAGENT_TOOL_ID,
+	CORE_AGENT_SHELL_JOB_TOOL_ID,
 } from '../../../common/coreAgentConstants.js';
 
 suite('CoreAgent tool selector', () => {
@@ -24,7 +27,11 @@ suite('CoreAgent tool selector', () => {
 		const ids = getCoreAgentToolIdsForMode(CoreAgentHarnessMode.Agent);
 		assert.ok(ids.includes(CORE_AGENT_RUN_SHELL_TOOL_ID));
 		assert.ok(ids.includes(CORE_AGENT_REPLACE_STRING_TOOL_ID));
+		assert.ok(ids.includes(CORE_AGENT_APPLY_PATCH_TOOL_ID));
+		assert.ok(!ids.includes(CORE_AGENT_RUN_SUBAGENT_TOOL_ID));
+		assert.ok(ids.includes(CORE_AGENT_SHELL_JOB_TOOL_ID));
 		assert.ok(ids.includes(AskQuestionsToolId));
+		assert.ok(ids.includes('task_complete'));
 	});
 
 	test('Plan mode excludes edit and shell tools', () => {

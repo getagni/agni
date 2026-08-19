@@ -13,6 +13,8 @@ import { buildToolUseSection } from '../../../common/harness/prompts/sections/to
 import { buildUserFacingChangesSection } from '../../../common/harness/prompts/sections/userFacingChanges.js';
 import { buildWorkspaceInstructionsSection } from '../../../common/harness/prompts/sections/workspaceInstructions.js';
 import { buildWorkspaceSkillsSection } from '../../../common/harness/prompts/sections/workspaceSkills.js';
+import { buildMissionSection } from '../../../common/harness/prompts/sections/mission.js';
+import { CoreAgentHarnessMode } from '../../../common/harness/coreAgentHarnessTypes.js';
 
 suite('CoreAgent prompt sections', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -34,12 +36,11 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /run_shell/);
 	});
 
-	test('toolUse section says unscoped source reads are rejected until index provides ranges', () => {
+	test('toolUse section allows small source reads and ranges for large files', () => {
 		const section = buildToolUseSection({ mode: 'agent' });
-		assert.match(section, /ALWAYS/);
-		assert.match(section, /rejected/);
-		assert.match(section, /same batch/);
-		assert.match(section, /offset/);
+		assert.match(section, /Small source files/);
+		assert.match(section, /offset\/limit or ranges/);
+		assert.match(section, /apply_patch/);
 	});
 
 	test('toolUse agent section includes todo tracking guidance', () => {
@@ -53,7 +54,7 @@ suite('CoreAgent prompt sections', () => {
 	test('toolUse plan section omits todo tracking guidance', () => {
 		const section = buildToolUseSection({ mode: 'plan' });
 		assert.doesNotMatch(section, /todoList/);
-		assert.match(section, /review_plan and ask_questions/);
+		assert.match(section, /reviewPlan and askQuestions/);
 	});
 
 	test('workspace instructions tell the model to follow AGENTS.md after session context', () => {
@@ -107,5 +108,12 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /reload|restart/i);
 		assert.match(section, /cannot run/i);
 		assert.doesNotMatch(section, /chat-session-tabs|chat-composite-bar|playwright|\.agents\/|Code OSS/i);
+	});
+
+	test('mission section is generic and does not name this product\'s UI surfaces', () => {
+		const section = buildMissionSection(CoreAgentHarnessMode.Agent);
+		assert.match(section, /# Mission/);
+		assert.match(section, /materially different targets/i);
+		assert.doesNotMatch(section, /Chat panel|Agents window|session tabs|composite bar|Code OSS/i);
 	});
 });

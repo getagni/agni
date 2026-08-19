@@ -5,7 +5,7 @@
 
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { localize } from '../../../../../nls.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
+import { IFileService, IFileStat } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import {
 	CountTokensCallback,
@@ -24,13 +24,15 @@ import { createCoreAgentToolErrorResult, formatMissingParameterError, getStringP
 
 export interface ICoreAgentListDirParams {
 	path: string;
+	maxDepth?: number;
+	pattern?: string;
 }
 
 export const CoreAgentListDirToolData: IToolData = {
 	id: CORE_AGENT_LIST_DIR_TOOL_ID,
 	toolReferenceName: 'list_dir',
 	displayName: localize('coreAgent.listDir.displayName', 'List Directory'),
-	modelDescription: 'List directory contents. Use instead of ls/find in terminal. REQUIRED: "path". Example: list_dir({"path":"."})',
+	modelDescription: 'List directory contents. Use instead of ls/find. REQUIRED: path. Optional: maxDepth (default 1), pattern glob. Example: list_dir({"path":"src","maxDepth":2,"pattern":"*.ts"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -38,6 +40,8 @@ export const CoreAgentListDirToolData: IToolData = {
 		required: ['path'],
 		properties: {
 			path: { type: 'string', description: 'Absolute or workspace-relative directory path. Always required — never call with {}.' },
+			maxDepth: { type: 'number', description: 'Directory depth to include. Defaults to 1. Capped at 4.' },
+			pattern: { type: 'string', description: 'Optional glob-like name filter such as *.ts.' },
 		},
 	},
 };
@@ -95,9 +99,12 @@ export class CoreAgentListDirTool implements IToolImpl {
 		if (!stat.children?.length) {
 			return createToolSimpleTextResult(localize('coreAgent.listDir.empty', 'Directory is empty.'));
 		}
-		const lines = stat.children
-			.sort((a, b) => a.name.localeCompare(b.name))
-			.map(child => child.isDirectory ? `${child.name}/` : child.name);
+		const maxDepth = Math.max(1, Math.min(4, typeof params.maxDepth === 'number' ? Math.floor(params.maxDepth) : 1));
+		const pattern = getStringParam(params, ['pattern', 'glob']);
+		const lines = await collectDirectoryLines(this._fileService, stat, '', maxDepth, 1, pattern);
+		if (lines.length === 0) {
+			return createToolSimpleTextResult(localize('coreAgent.listDir.empty', 'Directory is empty.'));
+		}
 		const formatted = truncateToolOutputText(lines, {
 			maxLines: CORE_AGENT_LIST_DIR_MAX_ENTRIES,
 			maxChars: CORE_AGENT_LIST_DIR_MAX_OUTPUT_CHARS,
@@ -105,4 +112,46 @@ export class CoreAgentListDirTool implements IToolImpl {
 		});
 		return createToolSimpleTextResult(formatted.text);
 	}
+}
+
+async function collectDirectoryLines(
+	fileService: IFileService,
+	stat: IFileStat,
+	prefix: string,
+	maxDepth: number,
+	depth: number,
+	pattern: string | undefined,
+): Promise<string[]> {
+	const children = [...(stat.children ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+	const lines: string[] = [];
+	for (const child of children) {
+		const label = child.isDirectory ? `${child.name}/` : child.name;
+		if (!child.isDirectory && !matchesListPattern(child.name, pattern)) {
+			continue;
+		}
+		if (!child.isDirectory || matchesListPattern(child.name, pattern) || !pattern) {
+			if (!child.isDirectory || !pattern || matchesListPattern(child.name, pattern)) {
+				lines.push(`${prefix}${label}`);
+			} else if (child.isDirectory) {
+				lines.push(`${prefix}${label}`);
+			}
+		}
+		if (child.isDirectory && depth < maxDepth) {
+			try {
+				const nested = await fileService.resolve(child.resource, { resolveMetadata: false });
+				lines.push(...await collectDirectoryLines(fileService, nested, `${prefix}  `, maxDepth, depth + 1, pattern));
+			} catch {
+				// skip unreadable children
+			}
+		}
+	}
+	return lines;
+}
+
+function matchesListPattern(name: string, pattern: string | undefined): boolean {
+	if (!pattern) {
+		return true;
+	}
+	const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+	return new RegExp(`^${escaped}$`, 'i').test(name);
 }
