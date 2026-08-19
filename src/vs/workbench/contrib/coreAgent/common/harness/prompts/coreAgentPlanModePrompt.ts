@@ -3,7 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { CoreAgentHarnessMode } from '../coreAgentHarnessTypes.js';
 import { buildDoingTasksSection } from './sections/doingTasks.js';
+import { buildMissionSection } from './sections/mission.js';
 import { buildOutputEfficiencySection } from './sections/outputEfficiency.js';
 import { buildPlanOutputSection } from './sections/planOutput.js';
 import { buildSafetySection } from './sections/safety.js';
@@ -23,6 +25,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 		buildEnvironmentSection(context),
 		context.workspaceLine,
 		context.cwdLine,
+		context.requestContextSection,
 		context.skillsIndexSection,
 		context.agentsMdSection,
 	];
@@ -34,6 +37,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
 			buildWorkspaceSkillsSection(),
+			buildMissionSection(CoreAgentHarnessMode.Plan),
 			buildDoingTasksSection({ allowEdits: false, allowTerminal: false }),
 			buildToolUseSection({ mode: 'plan' }),
 			buildOutputEfficiencySection(),

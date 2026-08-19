@@ -9,7 +9,9 @@ export interface ICoreAgentProviderProfile {
 	/** When true, tool requests use non-streaming HTTP first (some providers emit broken streamed tool calls). */
 	readonly preferNonStreamingToolCalls?: boolean;
 	readonly parallelToolCalls?: boolean;
+	readonly maxParallelToolCalls?: number;
 	readonly extraRequestFields?: Record<string, unknown>;
+	readonly promptTokenBudget?: number;
 }
 
 const OPENROUTER_GLM_PROFILE: ICoreAgentProviderProfile = {
@@ -24,11 +26,15 @@ const OPENROUTER_GLM_PROFILE: ICoreAgentProviderProfile = {
 const OPENAI_DEFAULT_PROFILE: ICoreAgentProviderProfile = {
 	id: 'openai-default',
 	matchModel: modelId => /(?:^|\/)gpt-|(?:^|\/)o[134]-|openai\//i.test(modelId),
+	parallelToolCalls: true,
+	maxParallelToolCalls: 8,
 };
 
 const GENERIC_OPENAI_PROFILE: ICoreAgentProviderProfile = {
 	id: 'generic-openai',
 	matchModel: () => true,
+	parallelToolCalls: true,
+	maxParallelToolCalls: 8,
 };
 
 const CORE_AGENT_PROVIDER_PROFILES: readonly ICoreAgentProviderProfile[] = [

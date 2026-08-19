@@ -21,7 +21,7 @@ suite('CoreAgent readFileTool', () => {
 		assert.strictEqual(CoreAgentReadFileToolData.alwaysDisplayInputOutput, true);
 		assert.strictEqual(CoreAgentReadFileToolData.toolReferenceName, 'read_file');
 		assert.strictEqual(CoreAgentReadFileToolData.id, CORE_AGENT_READ_FILE_TOOL_ID);
-		assert.deepStrictEqual(CoreAgentReadFileToolData.inputSchema?.required, ['filePath', 'offset', 'limit']);
+		assert.deepStrictEqual(CoreAgentReadFileToolData.inputSchema?.required, ['filePath']);
 	});
 
 	function createTool(opts: {
@@ -64,31 +64,17 @@ suite('CoreAgent readFileTool', () => {
 		);
 	}
 
-	test('rejects source file reads without offset and tells the model to index first', async () => {
-		const readFileCalls = { count: 0 };
-		const result = await invoke(createTool({ readFileCalls }), { filePath: 'src/foo.ts' });
-		assert.ok(result.toolResultError);
-		assert.match(getTextContent(result), /index/i);
-		assert.match(getTextContent(result), /offset/i);
-		assert.match(getTextContent(result), /src\/foo\.ts/);
-		assert.strictEqual(readFileCalls.count, 0);
+	test('reads a small source file without requiring a range', async () => {
+		const result = await invoke(createTool({ text: 'line1\nline2\nline3' }), { filePath: 'src/foo.ts' });
+		assert.ok(!result.toolResultError);
+		assert.match(getTextContent(result), /1\|line1/);
 	});
 
-	test('rejects source file reads that have offset but no limit', async () => {
-		const readFileCalls = { count: 0 };
-		const result = await invoke(createTool({ readFileCalls }), { filePath: 'src/foo.ts', offset: 1 });
+	test('requires a range for large source files', async () => {
+		const huge = Array.from({ length: 400 }, (_, i) => `line${i}`).join('\n');
+		const result = await invoke(createTool({ text: huge }), { filePath: 'src/foo.ts' });
 		assert.ok(result.toolResultError);
-		assert.match(getTextContent(result), /index/i);
-		assert.match(getTextContent(result), /limit/i);
-		assert.strictEqual(readFileCalls.count, 0);
-	});
-
-	test('rejects python and rust source reads without a range', async () => {
-		for (const filePath of ['src/main.py', 'src/lib.rs', 'src/app.tsx']) {
-			const result = await invoke(createTool(), { filePath });
-			assert.ok(result.toolResultError, filePath);
-			assert.match(getTextContent(result), /index/i, filePath);
-		}
+		assert.match(getTextContent(result), /offset|range|large/i);
 	});
 
 	test('reads a source file when offset and limit are provided', async () => {
