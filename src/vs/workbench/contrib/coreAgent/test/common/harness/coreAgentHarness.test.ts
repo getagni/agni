@@ -76,7 +76,6 @@ suite('CoreAgentHarness', () => {
 			{ getWorkspace: () => ({ folders: [] }) } as any,
 			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
-			{ getValue: () => undefined } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
 
@@ -133,7 +132,6 @@ suite('CoreAgentHarness', () => {
 			{ getWorkspace: () => ({ folders: [] }) } as any,
 			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
-			{ getValue: () => undefined } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
 
@@ -178,7 +176,6 @@ suite('CoreAgentHarness', () => {
 			{ getWorkspace: () => ({ folders: [] }) } as any,
 			missingAgentsMdFileService(),
 			{ error: () => { }, warn: () => { } } as any,
-			{ getValue: () => undefined } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
 
@@ -192,7 +189,7 @@ suite('CoreAgentHarness', () => {
 			location: 0 as any,
 		}, () => { }, [], CancellationToken.None, { maxIterations: 10, maxRepeatedToolFailures: 3 });
 
-		assert.strictEqual(callCount, 4);
+		assert.strictEqual(callCount, 3);
 	});
 
 	test('run appends loaded AGENTS.md to the system prompt', async () => {
@@ -229,7 +226,6 @@ suite('CoreAgentHarness', () => {
 				},
 			} as unknown as IFileService,
 			{ error: () => { }, warn: () => { } } as any,
-			{ getValue: () => undefined } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
 
@@ -306,7 +302,6 @@ suite('CoreAgentHarness', () => {
 				},
 			} as unknown as IFileService,
 			{ error: () => { }, warn: () => { } } as any,
-			{ getValue: () => undefined } as any,
 		);
 		/* eslint-enable local/code-no-any-casts */
 

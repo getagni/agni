@@ -27,7 +27,7 @@ export const CoreAgentIndexFileToolData: IToolData = {
 	id: CORE_AGENT_INDEX_FILE_TOOL_ID,
 	toolReferenceName: 'index',
 	displayName: localize('coreAgent.indexFile.displayName', 'Index File'),
-	modelDescription: 'Optional low-token orientation for large source files. Returns a compact skeleton: imports, types, and function signatures with [start-end] line ranges. Do not use for small files — read_file them directly. REQUIRED: filePath. Falls back: use read_file with offset/limit on unsupported languages.',
+	modelDescription: 'ALWAYS use this before read_file on source files. Returns a compact skeleton: imports, types, and function signatures with [start-end] line ranges. Then read_file only those ranges. REQUIRED: "filePath". Falls back: use read_file with offset/limit on unsupported languages.',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {

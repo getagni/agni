@@ -6,9 +6,13 @@
 import { IJSONSchema } from '../../../../../base/common/jsonSchema.js';
 import { IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
 import { OpenAiChatMessage, OpenAiToolDefinition } from '../openAiChatCompletions.js';
-import { ICoreAgentHarnessIterationLog } from './coreAgentHarnessTypes.js';
 
-export type { ICoreAgentHarnessIterationLog } from './coreAgentHarnessTypes.js';
+export interface ICoreAgentHarnessIterationLog {
+	readonly iteration: number;
+	readonly responseTextPreview: string;
+	readonly toolCalls: readonly { name: string; toolCallId: string; parameters: unknown }[];
+	readonly toolResults: readonly { toolCallId: string; preview: string; isError?: boolean }[];
+}
 
 const MAX_LOG_STRING = 240;
 

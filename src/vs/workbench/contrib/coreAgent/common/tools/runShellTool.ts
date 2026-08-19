@@ -34,8 +34,6 @@ import {
 	resolveCoreAgentToolPath,
 } from './coreAgentToolUtils.js';
 import { formatRunShellResultForModel, parseTimeoutMs } from './runShellOutput.js';
-import { coreAgentShellJobRegistry } from './runShellJobTool.js';
-import { formatCoreAgentToolResult } from './coreAgentToolResult.js';
 
 export interface ICoreAgentRunShellParams {
 	command: string;
@@ -60,13 +58,12 @@ export const CoreAgentRunShellToolData: IToolData = {
 			workingDirectory: { type: 'string', description: 'Workspace-relative or absolute working directory. Defaults to the first workspace folder root.' },
 			description: { type: 'string', description: 'Short human-readable description of what the command does (for UI only).' },
 			timeoutMs: { type: 'number', description: 'Timeout in milliseconds. Defaults to 120000.' },
-			background: { type: 'boolean', description: 'If true, start a long-running job and return a jobId. Use run_shell_job to poll or cancel. Only for builds, watchers, and servers.' },
 		},
 	},
 };
 
 export type ParsedRunShellParams =
-	| { ok: true; command: string; workingDirectory?: string; description?: string; timeoutMs: number; background: boolean }
+	| { ok: true; command: string; workingDirectory?: string; description?: string; timeoutMs: number }
 	| { ok: false; error: string };
 
 export function parseRunShellParams(parameters: unknown): ParsedRunShellParams {
@@ -88,7 +85,7 @@ export function parseRunShellParams(parameters: unknown): ParsedRunShellParams {
 	const description = getStringParam(params, ['description', 'desc']);
 	const timeoutMs = parseTimeoutMs(params.timeoutMs, CORE_AGENT_SHELL_DEFAULT_TIMEOUT_MS, CORE_AGENT_SHELL_MAX_TIMEOUT_MS);
 
-	return { ok: true, command, workingDirectory, description, timeoutMs, background: params.background === true || params.block_until_ms === 0 };
+	return { ok: true, command, workingDirectory, description, timeoutMs };
 }
 
 export class CoreAgentRunShellTool implements IToolImpl {
@@ -159,23 +156,6 @@ export class CoreAgentRunShellTool implements IToolImpl {
 		}
 
 		try {
-			if (parsed.background) {
-				const job = coreAgentShellJobRegistry.start(parsed.command, async jobToken => {
-					const result = await this._runShellService.execute({
-						commandLine: wrapResult.command,
-						cwd: cwdUri.fsPath,
-						timeoutMs: parsed.timeoutMs,
-					}, jobToken);
-					const output = formatRunShellResultForModel(result.stdout, result.stderr, result.exitCode, result.timedOut);
-					return { output, failed: result.exitCode !== 0 || result.timedOut };
-				}, token);
-				return createToolSimpleTextResult(formatCoreAgentToolResult({
-					status: 'ok',
-					summary: `Started background job ${job.id}`,
-					details: `Use run_shell_job({ "jobId": "${job.id}", "action": "status" }) to poll.`,
-				}));
-			}
-
 			const result = await this._runShellService.execute({
 				commandLine: wrapResult.command,
 				cwd: cwdUri.fsPath,

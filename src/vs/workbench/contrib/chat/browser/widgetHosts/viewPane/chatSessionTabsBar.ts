@@ -4,9 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/chatSessionTabsBar.css';
-import { $, addDisposableListener, append, clearNode, EventType } from '../../../../../../base/browser/dom.js';
+import { $, addDisposableListener, append, clearNode, EventType, getWindow, scheduleAtNextAnimationFrame } from '../../../../../../base/browser/dom.js';
 import { Emitter } from '../../../../../../base/common/event.js';
-import { Disposable, DisposableResourceMap, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableResourceMap, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { ResourceMap, ResourceSet } from '../../../../../../base/common/map.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { localize } from '../../../../../../nls.js';
@@ -73,6 +73,7 @@ export function mergeSessionTabs(
 	sessions: readonly IChatSessionTabSource[],
 	active?: URI,
 	maxTabs = CHAT_SESSION_TAB_MAX,
+	seedFromModel = true,
 ): IChatSessionTabItem[] {
 	const listed = new ResourceMap<IChatSessionTabSource>();
 	const archived = new ResourceSet();
@@ -99,7 +100,7 @@ export function mergeSessionTabs(
 	// First paint only: seed from the sessions model. Later rebuilds must not
 	// pull the rest of history into the strip — that reorders and can shove
 	// the clicked tab into slot 1 when the cap runs.
-	if (previous.length === 0) {
+	if (previous.length === 0 && seedFromModel) {
 		const seeded = [...listed.values()]
 			.sort((a, b) => sessionTabCreatedTime(a) - sessionTabCreatedTime(b));
 		for (const session of seeded) {
@@ -134,6 +135,27 @@ export function mergeSessionTabs(
 	return kept;
 }
 
+export function closeSessionTab(
+	tabs: readonly IChatSessionTabItem[],
+	resource: URI,
+	active: URI | undefined,
+): { tabs: IChatSessionTabItem[]; active: URI | undefined } {
+	const closedIndex = tabs.findIndex(tab => isEqual(tab.resource, resource));
+	if (closedIndex === -1) {
+		return { tabs: [...tabs], active };
+	}
+
+	const remaining = tabs.filter(tab => !isEqual(tab.resource, resource));
+	if (!active || !isEqual(active, resource)) {
+		return { tabs: remaining, active };
+	}
+
+	return {
+		tabs: remaining,
+		active: remaining[Math.min(closedIndex, remaining.length - 1)]?.resource,
+	};
+}
+
 /**
  * Compact browser-like tabs for agent sessions in the regular Chat view.
  * Shown above the chat transcript so the side-by-side sessions list is not needed.
@@ -143,13 +165,18 @@ export class ChatSessionTabsBar extends Disposable {
 	readonly element: HTMLElement;
 
 	private readonly _tabsRow: HTMLElement;
+	private readonly _newButton: HTMLButtonElement;
 	private readonly _tabDisposables = this._register(new DisposableStore());
+	private readonly _focusRestore = this._register(new MutableDisposable());
 	private readonly _sessionRefs = this._register(new DisposableResourceMap<IChatModelReference>());
+	private readonly _tabElements = new ResourceMap<HTMLButtonElement>();
 	private readonly _onDidChangeHeight = this._register(new Emitter<void>());
 	readonly onDidChangeHeight = this._onDidChangeHeight.event;
 	private _tabs: IChatSessionTabItem[] = [];
 	private _activeResource: URI | undefined;
 	private _lastKnownHeight = 0;
+	private _seededFromModel = false;
+	private _restoreActiveTabFocus = false;
 
 	constructor(
 		@IAgentSessionsService private readonly agentSessionsService: IAgentSessionsService,
@@ -162,7 +189,8 @@ export class ChatSessionTabsBar extends Disposable {
 		this.element = $('.chat-session-tabs-bar');
 		this._tabsRow = append(this.element, $('.chat-session-tabs-row'));
 
-		const newButton = append(this.element, $('button.chat-session-tabs-new'));
+		const newButton = this._newButton = append(this.element, $('button.chat-session-tabs-new')) as HTMLButtonElement;
+		newButton.type = 'button';
 		newButton.title = localize('chatSessionTabs.new', "New Chat");
 		newButton.setAttribute('aria-label', localize('chatSessionTabs.new', "New Chat"));
 		newButton.classList.add(...ThemeIcon.asClassNameArray(Codicon.add));
@@ -177,10 +205,12 @@ export class ChatSessionTabsBar extends Disposable {
 
 	setActiveSession(resource: URI | undefined): void {
 		if (isEqual(this._activeResource, resource)) {
+			this._restoreActiveTabFocusIfNeeded();
 			return;
 		}
 		this._activeResource = resource;
 		this.rebuild();
+		this._restoreActiveTabFocusIfNeeded();
 	}
 
 	getHeight(): number {
@@ -191,10 +221,16 @@ export class ChatSessionTabsBar extends Disposable {
 	}
 
 	private rebuild(): void {
-		this._tabs = mergeSessionTabs(this._tabs, this.agentSessionsService.model.sessions, this._activeResource);
+		const sessions = this.agentSessionsService.model.sessions;
+		const seedFromModel = !this._seededFromModel;
+		this._tabs = mergeSessionTabs(this._tabs, sessions, this._activeResource, CHAT_SESSION_TAB_MAX, seedFromModel);
+		if (seedFromModel && (sessions.length > 0 || this._activeResource)) {
+			this._seededFromModel = true;
+		}
 		this._syncSessionRefs();
 
 		this._tabDisposables.clear();
+		this._tabElements.clear();
 		clearNode(this._tabsRow);
 
 		const hasTabs = this._tabs.length > 0;
@@ -250,21 +286,82 @@ export class ChatSessionTabsBar extends Disposable {
 		}
 	}
 
-	private _createTab(tab: IChatSessionTabItem): HTMLButtonElement {
-		const el = append(this._tabsRow, $('button.chat-session-tabs-tab')) as HTMLButtonElement;
+	private _createTab(tab: IChatSessionTabItem): HTMLElement {
+		const container = append(this._tabsRow, $('.chat-session-tabs-tab-container'));
+		const el = append(container, $('button.chat-session-tabs-tab')) as HTMLButtonElement;
 		el.type = 'button';
 		el.setAttribute('role', 'tab');
-		el.textContent = tab.label;
 		el.title = tab.label;
 		el.setAttribute('aria-label', tab.label);
 		el.classList.toggle('untitled', tab.untitled);
 		const active = !!this._activeResource && isEqual(this._activeResource, tab.resource);
+		container.classList.toggle('active', active);
 		el.classList.toggle('active', active);
 		el.setAttribute('aria-selected', String(active));
+		this._tabElements.set(tab.resource, el);
+
+		const label = append(el, $('.chat-session-tabs-tab-label'));
+		label.textContent = tab.label;
+
+		const closeButton = append(container, $('button.chat-session-tabs-close')) as HTMLButtonElement;
+		closeButton.type = 'button';
+		closeButton.title = localize('chatSessionTabs.close', "Close {0}", tab.label);
+		closeButton.setAttribute('aria-label', closeButton.title);
+		closeButton.classList.add(...ThemeIcon.asClassNameArray(Codicon.close));
+		const close = () => this._closeTab(tab, closeButton.ownerDocument.activeElement === closeButton);
+		this._tabDisposables.add(addDisposableListener(closeButton, EventType.CLICK, event => {
+			event.preventDefault();
+			event.stopPropagation();
+			close();
+		}));
+		this._tabDisposables.add(addDisposableListener(closeButton, EventType.KEY_DOWN, event => {
+			if (event.key !== 'Enter' && event.key !== ' ') {
+				return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			close();
+		}));
 
 		this._tabDisposables.add(addDisposableListener(el, EventType.CLICK, () => {
 			void this.chatWidgetService.openSession(tab.resource, ChatViewPaneTarget);
 		}));
 		return el;
+	}
+
+	private _closeTab(tab: IChatSessionTabItem, restoreFocus: boolean): void {
+		const closedActiveTab = !!this._activeResource && isEqual(this._activeResource, tab.resource);
+		const result = closeSessionTab(this._tabs, tab.resource, this._activeResource);
+		this._tabs = result.tabs;
+		this._activeResource = result.active;
+		this._restoreActiveTabFocus = restoreFocus && closedActiveTab;
+		this.rebuild();
+		if (restoreFocus) {
+			this._focusActiveTab();
+			this._restoreActiveTabFocusIfNeeded();
+		}
+
+		if (closedActiveTab && result.active) {
+			void this.chatWidgetService.openSession(result.active, ChatViewPaneTarget, { preserveFocus: restoreFocus })
+				.finally(() => this._restoreActiveTabFocusIfNeeded());
+		} else if (closedActiveTab) {
+			void this.commandService.executeCommand(ACTION_ID_NEW_CHAT)
+				.finally(() => this._restoreActiveTabFocusIfNeeded());
+		}
+	}
+
+	private _restoreActiveTabFocusIfNeeded(): void {
+		if (!this._restoreActiveTabFocus) {
+			return;
+		}
+		this._restoreActiveTabFocus = false;
+		this._focusRestore.value = scheduleAtNextAnimationFrame(getWindow(this._tabsRow), () => {
+			this._focusActiveTab();
+		});
+	}
+
+	private _focusActiveTab(): void {
+		const activeTab = this._activeResource ? this._tabElements.get(this._activeResource) : undefined;
+		(activeTab ?? this._newButton).focus();
 	}
 }

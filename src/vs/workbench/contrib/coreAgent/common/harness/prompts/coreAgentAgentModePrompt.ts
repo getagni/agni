@@ -3,12 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CoreAgentHarnessMode } from '../coreAgentHarnessTypes.js';
 import { buildActionsWithCareSection } from './sections/actionsWithCare.js';
 import { buildAvoidDestructiveActionsSection } from './sections/avoidDestructiveActions.js';
 import { buildBiasToActionSection } from './sections/biasToAction.js';
 import { buildDoingTasksSection } from './sections/doingTasks.js';
-import { buildMissionSection } from './sections/mission.js';
 import { buildOutputEfficiencySection } from './sections/outputEfficiency.js';
 import { buildSafetySection } from './sections/safety.js';
 import { buildSystemRulesSection } from './sections/systemRules.js';
@@ -30,7 +28,6 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 		buildEnvironmentSection(context),
 		context.workspaceLine,
 		context.cwdLine,
-		context.requestContextSection,
 		context.planContext ? `Approved implementation plan:\n${context.planContext}` : undefined,
 		context.skillsIndexSection,
 		context.agentsMdSection,
@@ -43,7 +40,6 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
 			buildWorkspaceSkillsSection(),
-			buildMissionSection(CoreAgentHarnessMode.Agent),
 			buildDoingTasksSection({ allowEdits: true, allowTerminal: true }),
 			buildUserFacingChangesSection(),
 			buildBiasToActionSection(),

@@ -2,7 +2,7 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { ChatEditorTitleMaxLength } from '../../../../common/constants.js';
-import { getChatSessionTabLabel, mergeSessionTabs, type IChatSessionTabItem, type IChatSessionTabSource } from '../../../../browser/widgetHosts/viewPane/chatSessionTabsBar.js';
+import { closeSessionTab, getChatSessionTabLabel, mergeSessionTabs, type IChatSessionTabItem, type IChatSessionTabSource } from '../../../../browser/widgetHosts/viewPane/chatSessionTabsBar.js';
 
 function session(id: string, created: number, options?: { archived?: boolean; label?: string }): IChatSessionTabSource & { id: string } {
 	return {
@@ -84,6 +84,39 @@ suite('chatSessionTabsBar helpers', () => {
 		const history = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(n => session(String(n), n + 1000));
 		const afterClick = mergeSessionTabs(previous, [...open, ...history], open[4].resource, 12);
 		assert.deepStrictEqual(ids(afterClick), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+	});
+
+	test('does not repopulate model sessions after the last tab is closed', () => {
+		const listed = [session('closed', 100)];
+		assert.deepStrictEqual(ids(mergeSessionTabs([], listed, undefined, 12, false)), []);
+	});
+
+	test('closing the active tab selects its right-hand neighbor', () => {
+		const tabs = mergeSessionTabs([], [session('a', 100), session('b', 200), session('c', 300)]);
+		const result = closeSessionTab(tabs, tabs[1].resource, tabs[1].resource);
+		assert.deepStrictEqual(ids(result.tabs), ['a', 'c']);
+		assert.strictEqual(result.active?.toString(), tabs[2].resource.toString());
+	});
+
+	test('closing the rightmost active tab selects its left-hand neighbor', () => {
+		const tabs = mergeSessionTabs([], [session('a', 100), session('b', 200)]);
+		const result = closeSessionTab(tabs, tabs[1].resource, tabs[1].resource);
+		assert.deepStrictEqual(ids(result.tabs), ['a']);
+		assert.strictEqual(result.active?.toString(), tabs[0].resource.toString());
+	});
+
+	test('closing an inactive tab preserves the active tab', () => {
+		const tabs = mergeSessionTabs([], [session('a', 100), session('b', 200)]);
+		const result = closeSessionTab(tabs, tabs[0].resource, tabs[1].resource);
+		assert.deepStrictEqual(ids(result.tabs), ['b']);
+		assert.strictEqual(result.active?.toString(), tabs[1].resource.toString());
+	});
+
+	test('closing the final tab leaves no active tab to reopen', () => {
+		const tabs = mergeSessionTabs([], [session('only', 100)]);
+		const result = closeSessionTab(tabs, tabs[0].resource, tabs[0].resource);
+		assert.deepStrictEqual(result.tabs, []);
+		assert.strictEqual(result.active, undefined);
 	});
 
 	test('clicking a tab does not move it into the first slot', () => {

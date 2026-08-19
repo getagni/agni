@@ -7,7 +7,6 @@ export function buildOutputEfficiencySection(options: IOutputEfficiencySectionOp
 	return [
 		'# Output',
 		'Be concise. Lead with the answer, not lengthy reasoning.',
-		'Do not narrate intermediate reasoning on tool turns; the UI shows tool progress separately.',
 		'Include file_path:line_number when referencing code.',
 		'Use proper markdown. Wrap workspace filenames and symbols in backticks.',
 		`Keep text between tool calls under ${maxWords} words unless the task requires more detail.`,

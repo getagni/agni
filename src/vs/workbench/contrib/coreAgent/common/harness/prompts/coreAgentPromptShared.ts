@@ -7,6 +7,7 @@ import { relativePath } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { env } from '../../../../../../base/common/process.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../../platform/workspace/common/workspace.js';
+import { ManageTodoListToolToolId } from '../../../../chat/common/tools/builtinTools/manageTodoListTool.js';
 
 export const CORE_AGENT_IDENTITY = 'You are Core Agent, an expert coding assistant integrated into VS Code.';
 
@@ -19,7 +20,6 @@ export interface ICoreAgentPromptContext {
 	readonly planContext?: string;
 	readonly agentsMdSection?: string;
 	readonly skillsIndexSection?: string;
-	readonly requestContextSection?: string;
 	readonly platform?: string;
 	readonly shell?: string;
 	readonly dateLabel?: string;
@@ -74,7 +74,10 @@ export function buildEnvironmentSection(context: ICoreAgentPromptContext): strin
 }
 
 export const CORE_AGENT_TOOL_CALLING_INSTRUCTIONS = [
-	'Follow the Using tools section as the source of truth for tool choice, required parameters, and batching.',
+	'When calling tools, always provide all required parameters as JSON.',
+	'For grep_search, always include "query" with the exact term to find.',
+	'For read_file, always include "filePath". For list_dir, always include "path".',
+	`For ${ManageTodoListToolToolId}, always include "todoList" with the complete list of items (id, title, status).`,
 	'Never call a tool with empty parameters {}.',
 ].join('\n');
 

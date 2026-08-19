@@ -23,9 +23,8 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { languageFromFilePath } from '../codeIndex/codeIndex.js';
-import { CORE_AGENT_READ_FILE_SMALL_MAX_BYTES, CORE_AGENT_READ_FILE_SMALL_MAX_LINES, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
+import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 import { clampLineRange, createCoreAgentToolErrorResult, formatFileContentsWithLineNumbers, formatMissingParameterError, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
-import { formatCoreAgentToolResult } from './coreAgentToolResult.js';
 
 export interface ICoreAgentReadFileParams {
 	filePath: string;
@@ -37,27 +36,16 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read file contents. Use when you need source text. Small files may be read without a range. Large source files require offset/limit or ranges. Do not use index first unless you need a compact skeleton. REQUIRED: filePath. Example: read_file({"filePath":"src/foo.ts"})',
+	modelDescription: 'Read a line range from a file. ALWAYS call index first on source files (.ts, .js, .py, .rs, ...), then pass offset and limit from the skeleton. offset and limit are REQUIRED. Example: read_file({"filePath":"src/foo.ts","offset":10,"limit":40})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
 		type: 'object',
-		required: ['filePath'],
+		required: ['filePath', 'offset', 'limit'],
 		properties: {
 			filePath: { type: 'string', description: 'Absolute or workspace-relative path to the file.' },
-			offset: { type: 'number', description: 'Optional 1-based line number to start reading from.' },
-			limit: { type: 'number', description: 'Optional maximum number of lines to read.' },
-			ranges: {
-				type: 'array',
-				description: 'Optional additional line ranges to read in one call.',
-				items: {
-					type: 'object',
-					properties: {
-						offset: { type: 'number' },
-						limit: { type: 'number' },
-					},
-				},
-			},
+			offset: { type: 'number', description: '1-based line number to start reading from. Get this from index on source files.' },
+			limit: { type: 'number', description: 'Maximum number of lines to read. Get the range size from index on source files.' },
 		},
 	},
 };
@@ -119,44 +107,25 @@ export class CoreAgentReadFileTool implements IToolImpl {
 
 		const offset = readPositiveInt(params.offset);
 		const limit = readPositiveInt(params.limit);
-		const extraRanges = parseReadRanges(params.ranges);
+		if (languageFromFilePath(uri.path) && (offset === undefined || limit === undefined)) {
+			const { indexFile, readFile } = CORE_AGENT_TOOL_OPENAI_NAMES;
+			return createCoreAgentToolErrorResult(localize(
+				'coreAgent.readFile.indexFirst',
+				'Do not read source files without offset and limit. Call {0}({{ "filePath": "{2}" }}) first to get line ranges, then {1}({{ "filePath": "{2}", "offset": 10, "limit": 40 }}).',
+				indexFile,
+				readFile,
+				filePath,
+			));
+		}
+
 		const content = await this._fileService.readFile(uri, undefined, token);
 		const text = content.value.toString();
 		const lines = text.split(/\r?\n/);
-		const isSource = !!languageFromFilePath(uri.path);
-		const isLarge = lines.length > CORE_AGENT_READ_FILE_SMALL_MAX_LINES || (stat.size ?? text.length) > CORE_AGENT_READ_FILE_SMALL_MAX_BYTES;
-		if (isSource && isLarge && offset === undefined && limit === undefined && extraRanges.length === 0) {
-			const { indexFile, readFile } = CORE_AGENT_TOOL_OPENAI_NAMES;
-			return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
-				status: 'error',
-				summary: localize(
-					'coreAgent.readFile.rangeRequired',
-					'File is large. Pass offset and limit, or ranges, or call {0} first for a skeleton.',
-					indexFile,
-				),
-				retryable: true,
-				suggestedAction: `${readFile}({ "filePath": "${filePath}", "offset": 1, "limit": 80 })`,
-			}));
-		}
-
-		const ranges = extraRanges.length
-			? extraRanges
-			: [{ offset: offset ?? 1, limit: limit ?? (isLarge ? 200 : lines.length) }];
-		const chunks: string[] = [];
-		for (const range of ranges) {
-			const { start, end } = clampLineRange(lines.length, range.offset, range.limit);
-			const slice = lines.slice(start - 1, end);
-			const formatted = formatFileContentsWithLineNumbers(slice, start);
-			const suffix = end < lines.length ? `\n... (${lines.length - end} more lines)` : '';
-			chunks.push(formatted + suffix);
-		}
-		const details = chunks.join('\n\n');
-		return createToolSimpleTextResult(formatCoreAgentToolResult({
-			status: 'ok',
-			summary: `Read ${filePath} (${lines.length} lines).`,
-			details,
-			truncated: details.includes('more lines'),
-		}));
+		const { start, end } = clampLineRange(lines.length, offset ?? 1, limit ?? 2000);
+		const slice = lines.slice(start - 1, end);
+		const formatted = formatFileContentsWithLineNumbers(slice, start);
+		const suffix = end < lines.length ? `\n\n... (${lines.length - end} more lines)` : '';
+		return createToolSimpleTextResult(formatted + suffix);
 	}
 
 	private _assertInWorkspace(uri: URI, workingDirectory?: URI): void {
@@ -167,24 +136,6 @@ export class CoreAgentReadFileTool implements IToolImpl {
 		}
 		throw new Error(localize('coreAgent.pathOutsideWorkspace', 'Path is outside the workspace: {0}', uri.fsPath));
 	}
-}
-
-function parseReadRanges(value: unknown): { offset: number; limit: number }[] {
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	const ranges: { offset: number; limit: number }[] = [];
-	for (const item of value) {
-		if (!item || typeof item !== 'object') {
-			continue;
-		}
-		const offset = readPositiveInt((item as { offset?: unknown }).offset);
-		const limit = readPositiveInt((item as { limit?: unknown }).limit);
-		if (offset !== undefined && limit !== undefined) {
-			ranges.push({ offset, limit });
-		}
-	}
-	return ranges;
 }
 
 function readPositiveInt(value: unknown): number | undefined {

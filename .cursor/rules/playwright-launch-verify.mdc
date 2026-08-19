@@ -31,7 +31,6 @@ When you change code that affects a visible UI surface in Code OSS / Agents (lay
    - focuses Monaco via `.native-edit-context` click (not `fill`/`type`)
 5. Assert the change with DOM eval and/or screenshot under `screenshots/`.
 6. Only then say the change is verified. If launch/attach fails, say so — do not skip.
-7. After you have **Read and analysed** each screenshot (and reported the result), **delete those files** and any empty parent dirs under `screenshots/`. They are a scratch pad for this check, not an archive. Do not commit them. Do not leave them for a later session. Keep them only if the user explicitly asked.
 
 ## Pick the right surface
 
@@ -45,4 +44,3 @@ When you change code that affects a visible UI surface in Code OSS / Agents (lay
 - Assuming a prior session still has the new code loaded — relaunch after source changes.
 - Pasting into chat before `$READY` / while an onboarding overlay is visible.
 - Pressing ⌃⌘I when chat is already open (closes the panel).
-- Leaving Playwright PNGs under `screenshots/` after analysis (git status sprawl). Delete your captures before you finish.

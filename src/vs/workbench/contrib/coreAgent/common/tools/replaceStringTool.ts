@@ -56,17 +56,11 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 	) { }
 
 	async prepareToolInvocation(context: IToolInvocationPreparationContext, _token: CancellationToken): Promise<IPreparedToolInvocation | undefined> {
-		const params = normalizeToolParameters(context.parameters);
-		const filePath = getStringParam(params, ['filePath', 'path', 'target_file']) ?? '?';
-		let label = filePath;
-		try {
-			label = basename(resolveCoreAgentToolPath(filePath, context.workingDirectory, this._workspaceContextService).fsPath);
-		} catch {
-			// keep raw path when the model omitted or misspelled filePath
-		}
+		const params = context.parameters as ICoreAgentReplaceStringParams;
+		const uri = resolveCoreAgentToolPath(params.filePath, context.workingDirectory, this._workspaceContextService);
 		return {
-			invocationMessage: localize('coreAgent.replaceString.invocation', 'Editing {0}', label),
-			pastTenseMessage: localize('coreAgent.replaceString.pastTense', 'Edited {0}', label),
+			invocationMessage: localize('coreAgent.replaceString.invocation', 'Editing {0}', basename(uri.fsPath)),
+			pastTenseMessage: localize('coreAgent.replaceString.pastTense', 'Edited {0}', basename(uri.fsPath)),
 		};
 	}
 

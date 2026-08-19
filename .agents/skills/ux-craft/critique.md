@@ -52,7 +52,7 @@ Walk this against the **after** screenshot (and the live UI). Fail any item → 
 
 ## Before / after test
 
-Put the two screenshots side by side. After you have used them in the critique (and shown them if needed), **delete the PNGs**.
+Put the two screenshots side by side.
 
 - [ ] The after is calmer *or* clearer (ideally both). If it's only louder, you failed.
 - [ ] The user's symptom is gone **and** the bar looks like one piece of software

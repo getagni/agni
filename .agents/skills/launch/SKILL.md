@@ -296,7 +296,7 @@ npx @playwright/cli -s=$PW_SESSION press Backspace
 
 If the keyboard shortcut cannot focus chat because the surface is not available yet, take a snapshot and navigate the UI into a state where chat exists before retrying. Avoid treating completed CLI commands as proof that text was entered.
 
-### Screenshots
+### Screenshots (paper trail)
 
 ```bash
 SHOTS="$PWD/screenshots/$(date +%Y-%m-%dT%H-%M-%S)"
@@ -304,7 +304,7 @@ mkdir -p "$SHOTS"
 npx @playwright/cli -s=$PW_SESSION screenshot --filename="$SHOTS/after-launch.png"
 ```
 
-> Save under `screenshots/` (not `/tmp`) so you can **Read** the PNG in this session. After you have analysed the image and reported the result, **delete the file(s) and empty parent dirs**. Do not commit them. Do not leave them for a later session. Keep them only if the user explicitly asked.
+> Keep screenshots inside the workspace, not `/tmp`, so they survive for review.
 
 For wide windows, `--full-page` can make layout easier to inspect, and element screenshots are useful when a snapshot gives a stable ref for the panel you care about:
 
@@ -368,12 +368,9 @@ pids=$(lsof -t -i :$CDP); [ -n "$pids" ] && kill $pids
 
 # Remove the throwaway profile
 rm -rf "$(dirname "$LOG")"
-
-# Remove Playwright captures you wrote for this check (after analysing them)
-rm -rf "$SHOTS"
 ```
 
-Code OSS is a full Electron app and easily eats 1-4 GB. Always clean up. Screenshots under `screenshots/` are the same: ephemeral evidence, not a paper trail to keep.
+Code OSS is a full Electron app and easily eats 1-4 GB. Always clean up.
 
 ## Troubleshooting
 

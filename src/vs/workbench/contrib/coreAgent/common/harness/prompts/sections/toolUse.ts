@@ -6,17 +6,17 @@ export interface IToolUseSectionOptions {
 }
 
 export function buildToolUseSection(options: IToolUseSectionOptions): string {
-	const { readFile, indexFile, grepSearch, listDir, replaceString, runShell, applyPatch, askQuestions, reviewPlan } = CORE_AGENT_TOOL_OPENAI_NAMES;
+	const { readFile, indexFile, grepSearch, listDir, replaceString, runShell } = CORE_AGENT_TOOL_OPENAI_NAMES;
 	const manageTodoList = ManageTodoListToolToolId;
 	const lines = [
 		'# Using tools',
-		`Prefer ${readFile} for file contents. Use ${indexFile} only when you need a low-token skeleton of a large source file. Small source files may be read directly. Large files require offset/limit or ranges.`,
+		`ALWAYS call ${indexFile} on a source file before ${readFile}. Do not call them in the same batch: ${indexFile} first, then ${readFile} with offset and limit from the skeleton. ${readFile} on source files without offset and limit is rejected.`,
 		`Use ${readFile} instead of cat/head/tail.`,
-		`Use ${grepSearch} instead of grep/rg in the terminal. Default matching is literal; set isRegexp true only when you need a regex.`,
+		`Use ${grepSearch} instead of grep/rg in the terminal.`,
 		`Use ${listDir} instead of ls/find for directory listings.`,
-		`Use ${replaceString} for a single unique replacement. Use ${applyPatch} to create a file or apply multiple hunks.`,
-		`Use ${runShell} for one-off shell commands (tests, builds, git status). Each call runs in an isolated sandboxed subprocess. Use background jobs only for long builds, watchers, or servers.`,
-		`Call independent read/search tools in parallel; serialize edits, shell, and interactive tools.`,
+		`Use ${replaceString} for edits instead of sed/awk.`,
+		`Use ${runShell} for one-off shell commands (tests, builds, git status). Each call runs in an isolated sandboxed subprocess.`,
+		`Call independent tools in parallel; call dependent tools sequentially (${indexFile} then ${readFile} are dependent).`,
 		'Never call a tool with empty parameters {}.',
 		'Never say tool names to the user — describe actions in plain language.',
 	];
@@ -32,7 +32,7 @@ export function buildToolUseSection(options: IToolUseSectionOptions): string {
 	}
 
 	if (options.mode === 'plan') {
-		lines.push(`In Plan mode you may only use read/search tools plus ${reviewPlan} and ${askQuestions}.`);
+		lines.push('In Plan mode you may only use read/search tools plus review_plan and ask_questions.');
 	}
 
 	return lines.join('\n');

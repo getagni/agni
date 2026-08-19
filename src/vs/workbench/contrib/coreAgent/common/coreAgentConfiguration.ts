@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CORE_AGENT_COMPACTION_CONFIG_KEY, CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY, CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY, CORE_AGENT_SUBAGENTS_CONFIG_KEY } from './coreAgentConstants.js';
 import { localize } from '../../../../nls.js';
 import { ConfigurationScope, Extensions, IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -18,30 +17,6 @@ export function registerCoreAgentConfiguration(): void {
 				default: true,
 				description: localize('coreAgent.config.enabled', 'Use the in-workbench Core Agent with CUSTOM_LLM_URL instead of the Copilot chat extension.'),
 				scope: ConfigurationScope.APPLICATION,
-			},
-			[CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY]: {
-				type: 'boolean',
-				default: true,
-				description: localize('coreAgent.config.missionController', 'Enable the Core Agent mission controller (evidence, verified completion, and terminal states).'),
-				tags: ['experimental'],
-			},
-			[CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY]: {
-				type: 'boolean',
-				default: true,
-				description: localize('coreAgent.config.parallelScheduler', 'Enable bounded parallel execution of independent Core Agent read/search tools.'),
-				tags: ['experimental'],
-			},
-			[CORE_AGENT_COMPACTION_CONFIG_KEY]: {
-				type: 'boolean',
-				default: true,
-				description: localize('coreAgent.config.compaction', 'Compact outbound Core Agent model context near the input-window threshold.'),
-				tags: ['experimental'],
-			},
-			[CORE_AGENT_SUBAGENTS_CONFIG_KEY]: {
-				type: 'boolean',
-				default: false,
-				description: localize('coreAgent.config.subagents', 'Allow Core Agent to offer run_subagent. Off until a nested harness exists.'),
-				tags: ['experimental'],
 			},
 		},
 	});

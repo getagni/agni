@@ -5,13 +5,9 @@
 
 import { IJSONSchema } from '../../../../base/common/jsonSchema.js';
 import { ChatMessageRole, IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
-import { AskQuestionsToolId } from '../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { ManageTodoListToolToolId } from '../../chat/common/tools/builtinTools/manageTodoListTool.js';
-import { ReviewPlanToolId } from '../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { TaskCompleteToolId } from '../../chat/common/tools/builtinTools/taskCompleteTool.js';
 import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
 import { ICoreAgentProviderProfile } from './coreAgentProviderProfile.js';
-import { CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
 
 export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallParser.js';
@@ -55,17 +51,9 @@ export interface OpenAiChatCompletionParts {
 }
 
 export function getToolOpenAiName(toolId: string, toolReferenceName?: string): string {
+	// Shared chat builtins use their stable tool id (e.g. manage_todo_list), not the short # reference alias (todo).
 	if (toolId === ManageTodoListToolToolId) {
 		return toolId;
-	}
-	if (toolId === AskQuestionsToolId) {
-		return CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions;
-	}
-	if (toolId === ReviewPlanToolId) {
-		return CORE_AGENT_TOOL_OPENAI_NAMES.reviewPlan;
-	}
-	if (toolId === TaskCompleteToolId) {
-		return CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete;
 	}
 	return toolReferenceName ?? toolId;
 }
@@ -256,11 +244,6 @@ export function buildChatCompletionsRequestBody(
 		body.tool_choice = options.toolChoice ?? 'auto';
 		if (profile?.parallelToolCalls === false) {
 			body.parallel_tool_calls = false;
-		} else if (profile?.parallelToolCalls === true) {
-			body.parallel_tool_calls = true;
-		}
-		if (typeof profile?.maxParallelToolCalls === 'number') {
-			body.max_parallel_tool_calls = profile.maxParallelToolCalls;
 		}
 	}
 	if (profile?.extraRequestFields) {

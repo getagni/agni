@@ -33,8 +33,6 @@ vscode-telemetry-docs/
 test-output.json
 test/componentFixtures/.screenshots/*
 !test/componentFixtures/.screenshots/baseline/
-# Agent Playwright captures (scratch; delete after analysis — see playwright-launch-verify)
-/screenshots/
 dist
 .playwright-cli
 .playwright-mcp

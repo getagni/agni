@@ -30,7 +30,6 @@ import {
 	formatMissingParameterError,
 	getStringParam,
 	normalizeToolParameters,
-	resolveCoreAgentToolPath,
 	truncateToolOutputText,
 } from './coreAgentToolUtils.js';
 
@@ -43,7 +42,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	id: CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	toolReferenceName: 'grep_search',
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
-	modelDescription: 'Search file contents. Use instead of grep/rg in the terminal. Default matching is literal text. Set isRegexp true only for regular expressions. REQUIRED: query. Optional: path, glob, include, exclude, maxResults, surroundingContext. Example: grep_search({"query":"authentication","path":"src"})',
+	modelDescription: 'Search file contents by regex (default) or plain text. Use instead of running grep/rg in terminal. REQUIRED: non-empty "query". Example: grep_search({"query":"authentication"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -51,19 +50,13 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 		required: ['query'],
 		properties: {
 			query: { type: 'string', description: 'Text or regex pattern to search for. Always required — never call with {}.' },
-			isRegexp: { type: 'boolean', description: 'Set to true for regex search. Defaults to false (literal).' },
-			path: { type: 'string', description: 'Optional workspace-relative directory to search in.' },
-			glob: { type: 'string', description: 'Optional glob include pattern such as **/*.ts.' },
-			include: { type: 'string', description: 'Optional include glob; alias of glob.' },
-			exclude: { type: 'string', description: 'Optional exclude glob.' },
-			maxResults: { type: 'number', description: 'Maximum match lines to return.' },
-			surroundingContext: { type: 'number', description: 'Context lines around each match.' },
+			isRegexp: { type: 'boolean', description: 'Set to false for literal text search. Defaults to true (regex).' },
 		},
 	},
 };
 
 export type ParsedGrepSearchParams =
-	| { ok: true; query: string; isRegexp: boolean; path?: string; include?: string; exclude?: string; maxResults?: number; surroundingContext?: number }
+	| { ok: true; query: string; isRegexp: boolean }
 	| { ok: false; error: string };
 
 export function parseGrepSearchParams(parameters: unknown): ParsedGrepSearchParams {
@@ -81,20 +74,14 @@ export function parseGrepSearchParams(parameters: unknown): ParsedGrepSearchPara
 		};
 	}
 
-	const isRegexp = params.isRegexp === true
-		|| params.isRegExp === true
-		|| params.regex === true
-		|| params.regexp === true
-		? true
-		: false;
+	const isRegexp = params.isRegexp === false
+		|| params.isRegExp === false
+		|| params.regex === false
+		|| params.regexp === false
+		? false
+		: true;
 
-	const path = getStringParam(params, ['path', 'folder', 'dir']);
-	const include = getStringParam(params, ['include', 'glob']);
-	const exclude = getStringParam(params, ['exclude']);
-	const maxResults = typeof params.maxResults === 'number' && params.maxResults > 0 ? Math.floor(params.maxResults) : undefined;
-	const surroundingContext = typeof params.surroundingContext === 'number' && params.surroundingContext > 0 ? Math.floor(params.surroundingContext) : (typeof params.context === 'number' && params.context > 0 ? Math.floor(params.context) : undefined);
-
-	return { ok: true, query, isRegexp, path, include, exclude, maxResults, surroundingContext };
+	return { ok: true, query, isRegexp };
 }
 
 export function formatGrepSearchResults(
@@ -170,21 +157,9 @@ export class CoreAgentGrepSearchTool implements IToolImpl {
 		}
 
 		const workingDirectory = invocation.context?.workingDirectory;
-		let folderQueries = workingDirectory
+		const folderQueries = workingDirectory
 			? [{ folder: workingDirectory }]
 			: folders.map(folder => ({ folder: folder.uri }));
-		if (parsed.path) {
-			try {
-				const scoped = resolveCoreAgentToolPath(parsed.path, workingDirectory, this._workspaceContextService);
-				folderQueries = [{ folder: scoped }];
-			} catch (err) {
-				const message = err instanceof Error ? err.message : String(err);
-				return createCoreAgentToolErrorResult(message);
-			}
-		}
-
-		const includePattern = parsed.include ? { [parsed.include]: true } : undefined;
-		const excludePattern = parsed.exclude ? { [parsed.exclude]: true } : undefined;
 
 		let searchResult: ISearchComplete;
 		try {
@@ -195,10 +170,7 @@ export class CoreAgentGrepSearchTool implements IToolImpl {
 					isRegExp: parsed.isRegexp,
 				},
 				folderQueries,
-				includePattern,
-				excludePattern,
-				maxResults: parsed.maxResults ?? CORE_AGENT_GREP_MAX_MATCH_LINES,
-				surroundingContext: parsed.surroundingContext,
+				maxResults: CORE_AGENT_GREP_MAX_MATCH_LINES,
 			}, token);
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
