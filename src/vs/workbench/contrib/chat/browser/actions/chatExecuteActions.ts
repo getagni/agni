@@ -704,7 +704,6 @@ export class ChatEditingSessionSubmitAction extends SubmitAction {
 			ChatContextKeys.editingRequestType.notEqualsTo(ChatContextKeys.EditingRequestType.Steer)
 		);
 
-		const menuCondition = ChatContextKeys.chatModeKind.notEqualsTo(ChatModeKind.Ask);
 		const precondition = ContextKeyExpr.and(
 			ChatContextKeys.inputHasSendableContent,
 			notInProgressOrEditing,
@@ -722,9 +721,7 @@ export class ChatEditingSessionSubmitAction extends SubmitAction {
 				{
 					id: MenuId.ChatExecute,
 					order: 4,
-					when: ContextKeyExpr.and(
-						notInProgressOrEditing,
-						menuCondition),
+					when: ContextKeyExpr.false(),
 					group: 'navigation',
 					alt: {
 						id: 'workbench.action.chat.sendToNewChat',
