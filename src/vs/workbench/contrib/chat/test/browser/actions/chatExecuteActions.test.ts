@@ -8,12 +8,15 @@ import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { constObservable, observableValue } from '../../../../../../base/common/observable.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
+import { IMenuItem, isIMenuItem, MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
+import { ContextKeyValue } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { TestInstantiationService } from '../../../../../../platform/instantiation/test/common/instantiationServiceMock.js';
 import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { type IChatAcceptInputOptions, IChatWidget, IChatWidgetService } from '../../../browser/chat.js';
-import { ChatSubmitAction, ExecuteHandoffActionId, GetHandoffsActionId, registerChatExecuteActions } from '../../../browser/actions/chatExecuteActions.js';
+import { CancelChatActionId, ChatSubmitAction, ExecuteHandoffActionId, GetHandoffsActionId, registerChatExecuteActions } from '../../../browser/actions/chatExecuteActions.js';
+import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import { IChatMode, IChatModes, IChatModeService, ICustomAgentInfo } from '../../../common/chatModes.js';
 import { ChatModeKind } from '../../../common/constants.js';
 import { IHandOff } from '../../../common/promptSyntax/promptFileParser.js';
@@ -445,3 +448,41 @@ suite('ChatSubmitAction', () => {
 		assert.deepStrictEqual(acceptedOptions, { cancelCurrentRequest: true });
 	});
 });
+
+suite('CancelAction ChatExecute menu', () => {
+	const store = new DisposableStore();
+	let chatExecuteActions: DisposableStore;
+
+	suiteSetup(() => {
+		chatExecuteActions = registerChatExecuteActions();
+	});
+
+	suiteTeardown(() => {
+		chatExecuteActions.dispose();
+	});
+
+	teardown(() => {
+		store.clear();
+	});
+
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	function evalCancelWhen(values: Record<string, ContextKeyValue>): boolean {
+		const item = MenuRegistry.getMenuItems(MenuId.ChatExecute)
+			.find((candidate): candidate is IMenuItem => isIMenuItem(candidate) && candidate.command.id === CancelChatActionId);
+		assert.ok(item, 'Cancel is registered on ChatExecute');
+		assert.ok(item.when, 'Cancel ChatExecute item has a when clause');
+		return item.when.evaluate({ getValue: <T extends ContextKeyValue = ContextKeyValue>(key: string) => values[key] as T });
+	}
+
+	test('shows Stop while a request is active and hides it when idle', () => {
+		assert.deepStrictEqual({
+			active: evalCancelWhen({ [ChatContextKeys.hasActiveRequest.key]: true }),
+			idle: evalCancelWhen({ [ChatContextKeys.hasActiveRequest.key]: false }),
+		}, {
+			active: true,
+			idle: false,
+		});
+	});
+});
+

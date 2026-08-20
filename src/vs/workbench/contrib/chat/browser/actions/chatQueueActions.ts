@@ -338,6 +338,7 @@ export function registerChatQueueActions(): void {
 		when: ContextKeyExpr.and(
 			queuingActionsPresent,
 			ChatContextKeys.inputHasText,
+			ChatContextKeys.hasActiveRequest.negate(),
 		),
 		group: 'navigation',
 		order: 4,

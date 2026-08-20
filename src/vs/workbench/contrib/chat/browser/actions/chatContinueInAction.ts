@@ -139,6 +139,7 @@ export class ContinueChatInSessionAction extends Action2 {
 				when: ContextKeyExpr.and(
 					ChatContextKeys.lockedToCodingAgent.negate(),
 					ChatContextKeys.hasCanDelegateProviders,
+					ChatContextKeys.hasActiveRequest.negate(),
 				),
 			},
 			{
