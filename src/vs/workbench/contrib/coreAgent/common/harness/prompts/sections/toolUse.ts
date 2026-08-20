@@ -30,6 +30,9 @@ export function buildToolUseSection(options: IToolUseSectionOptions): string {
 			`Skip ${manageTodoList} for single-step edits, purely informational requests, or supporting operations (search, read) that are not deliverables.`,
 			`When using ${manageTodoList}: include the complete todoList on every call; mark one item in-progress at a time; mark each item completed immediately after finishing it.`,
 			`Pair ${manageTodoList} updates with real work in the same tool batch — never call ${manageTodoList} as a standalone round-trip.`,
+			`Keep the todoList live for the whole task, not just the opening plan. Once you are past the first item, every work batch that advances, completes, or blocks an item must include a ${manageTodoList} call updating statuses before you move on.
+			A todoList that still shows everything pending while you are already deep in the implementation is a failure — reconcile it before your next tool batch.`,
+			`If you realize a step is done or superseded partway through, update the todoList in that same batch rather than catching up later.`,
 		);
 	}
 
