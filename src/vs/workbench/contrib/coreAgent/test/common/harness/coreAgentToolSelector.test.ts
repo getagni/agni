@@ -25,6 +25,8 @@ suite('CoreAgent tool selector', () => {
 
 	test('Agent mode exposes execution tools including run_shell', () => {
 		const ids = getCoreAgentToolIdsForMode(CoreAgentHarnessMode.Agent);
+		assert.ok(ids.includes(CORE_AGENT_READ_FILE_TOOL_ID));
+		assert.ok(!ids.includes('coreAgent_indexFile'));
 		assert.ok(ids.includes(CORE_AGENT_RUN_SHELL_TOOL_ID));
 		assert.ok(ids.includes(CORE_AGENT_REPLACE_STRING_TOOL_ID));
 		assert.ok(ids.includes(CORE_AGENT_APPLY_PATCH_TOOL_ID));
@@ -37,6 +39,7 @@ suite('CoreAgent tool selector', () => {
 	test('Plan mode excludes edit and shell tools', () => {
 		const ids = getCoreAgentToolIdsForMode(CoreAgentHarnessMode.Plan);
 		assert.ok(ids.includes(CORE_AGENT_READ_FILE_TOOL_ID));
+		assert.ok(!ids.includes('coreAgent_indexFile'));
 		assert.ok(ids.includes(CORE_AGENT_GREP_SEARCH_TOOL_ID));
 		assert.ok(ids.includes(CORE_AGENT_LIST_DIR_TOOL_ID));
 		assert.ok(!ids.includes(CORE_AGENT_REPLACE_STRING_TOOL_ID));

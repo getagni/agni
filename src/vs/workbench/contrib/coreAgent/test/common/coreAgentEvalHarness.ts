@@ -13,7 +13,6 @@ import { CoreAgentReadFileToolData } from '../../common/tools/readFileTool.js';
 import { CoreAgentGrepSearchToolData } from '../../common/tools/grepSearchTool.js';
 import { CoreAgentReplaceStringToolData } from '../../common/tools/replaceStringTool.js';
 import { CoreAgentListDirToolData } from '../../common/tools/listDirTool.js';
-import { CoreAgentIndexFileToolData } from '../../common/tools/indexFileTool.js';
 import { CoreAgentRunShellToolData } from '../../common/tools/runShellTool.js';
 
 export type ScriptedModelTurn = readonly IChatResponsePart[];
@@ -181,6 +180,5 @@ export const CoreAgentEvalToolCatalog = {
 	grep: CoreAgentGrepSearchToolData,
 	replaceString: CoreAgentReplaceStringToolData,
 	listDir: CoreAgentListDirToolData,
-	indexFile: CoreAgentIndexFileToolData,
 	runShell: CoreAgentRunShellToolData,
 };
