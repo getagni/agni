@@ -47,6 +47,8 @@ suite('CoreAgent applyPatch and subagent', () => {
 		} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
 		assert.ok(!result.toolResultError);
 		assert.match(getTextContent(result), /Created/);
+		assert.match(getTextContent(result), /1\|export const x = 1;/);
+		assert.match(getTextContent(result), /Do not re-read this file/);
 		assert.strictEqual(written.text, 'export const x = 1;\n');
 	});
 

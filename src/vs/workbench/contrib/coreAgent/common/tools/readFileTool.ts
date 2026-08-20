@@ -37,7 +37,7 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read file contents. Use when you need source text. Small files may be read without a range. Large source files require offset/limit or ranges. Do not use index first unless you need a compact skeleton. REQUIRED: filePath. Example: read_file({"filePath":"src/foo.ts"})',
+	modelDescription: 'Read file contents. Use when you need source text. Small files may be read without a range. Large source files require offset/limit or ranges. Independent reads may be batched in the same turn as other read/search tools. Do not use index first unless you need a compact skeleton. REQUIRED: filePath. Example: read_file({"filePath":"src/foo.ts"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {

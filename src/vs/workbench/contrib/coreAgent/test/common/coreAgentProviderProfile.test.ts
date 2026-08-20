@@ -40,12 +40,13 @@ suite('CoreAgent providerProfile', () => {
 		assert.strictEqual(body.max_parallel_tool_calls, 8);
 	});
 
-	test('buildChatCompletionsRequestBody applies GLM parallel_tool_calls=false', () => {
+	test('buildChatCompletionsRequestBody enables parallel tool calls for GLM', () => {
 		const profile = resolveCoreAgentProviderProfile('z-ai/glm-5.2');
 		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-5.2', [{ role: 'user', content: 'hi' }], true, {
 			tools: [{ type: 'function', function: { name: 'grep_search', description: 'search', parameters: { type: 'object', properties: {} } } }],
 		}, profile));
-		assert.strictEqual(body.parallel_tool_calls, false);
+		assert.strictEqual(body.parallel_tool_calls, true);
+		assert.strictEqual(body.max_parallel_tool_calls, 8);
 	});
 
 	test('buildChatCompletionsRequestBody prefers DeepInfra then CoreWeave for GLM', () => {

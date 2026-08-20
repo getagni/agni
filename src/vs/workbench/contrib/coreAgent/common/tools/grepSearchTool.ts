@@ -43,7 +43,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 	id: CORE_AGENT_GREP_SEARCH_TOOL_ID,
 	toolReferenceName: 'grep_search',
 	displayName: localize('coreAgent.grepSearch.displayName', 'Grep Search'),
-	modelDescription: 'Search file contents. Use instead of grep/rg in the terminal. Default matching is literal text. Set isRegexp true only for regular expressions. REQUIRED: query. Optional: path, glob, include, exclude, maxResults, surroundingContext. Example: grep_search({"query":"authentication","path":"src"})',
+	modelDescription: 'Search file contents. Use instead of grep/rg in the terminal. Default matching is literal text. Set isRegexp true only for regular expressions. Call multiple independent grep_search queries in the same turn. REQUIRED: query. Optional: path, glob, include, exclude, maxResults, surroundingContext. Example: grep_search({"query":"authentication","path":"src"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {

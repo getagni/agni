@@ -17,6 +17,7 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { CORE_AGENT_APPLY_PATCH_TOOL_ID } from '../coreAgentConstants.js';
+import { CORE_AGENT_EDIT_DO_NOT_REREAD, formatNotFoundHint, formatOccurrenceSnippets, formatSuccessfulReplacementDetails } from './coreAgentEditPreview.js';
 import { createCoreAgentToolErrorResult, formatMissingParameterError, getRawStringParam, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 import { formatCoreAgentToolResult } from './coreAgentToolResult.js';
 
@@ -29,7 +30,7 @@ export const CoreAgentApplyPatchToolData: IToolData = {
 	id: CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	toolReferenceName: 'apply_patch',
 	displayName: localize('coreAgent.applyPatch.displayName', 'Apply Patch'),
-	modelDescription: 'Use when creating a file or applying multiple hunks in one file. Do not use for a single unique string replacement — use replace_string_in_file. REQUIRED: filePath, hunks[{oldString,newString}]. Create a file with one hunk whose oldString is empty. Example: apply_patch({"filePath":"a.ts","hunks":[{"oldString":"","newString":"export const x = 1;"}]})',
+	modelDescription: 'Use when creating a file or applying multiple hunks in one file. Do not use for a single unique string replacement — use replace_string_in_file. The result includes a numbered snippet of the new region — do not re-read the file after success. REQUIRED: filePath, hunks[{oldString,newString}]. Create a file with one hunk whose oldString is empty. Example: apply_patch({"filePath":"a.ts","hunks":[{"oldString":"","newString":"export const x = 1;"}]})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -132,19 +133,35 @@ export class CoreAgentApplyPatchTool implements IToolImpl {
 		}
 
 		let updated = original;
+		const snippetStarts: { start: number; newString: string }[] = [];
 		for (const hunk of parsed.hunks) {
 			if (hunk.oldString === '') {
 				updated = hunk.newString;
+				snippetStarts.push({ start: 0, newString: hunk.newString });
 				continue;
 			}
 			const occurrences = updated.split(hunk.oldString).length - 1;
 			if (occurrences === 0) {
-				return createCoreAgentToolErrorResult(localize('coreAgent.applyPatch.notFound', 'Could not find hunk text in {0}.', uri.fsPath));
+				return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
+					status: 'error',
+					summary: localize('coreAgent.applyPatch.notFound', 'Could not find hunk text in {0}.', uri.fsPath),
+					retryable: true,
+					suggestedAction: 'Retry with unique oldString from the snippets below. Do not re-read the whole file.',
+					details: formatNotFoundHint(updated, hunk.oldString),
+				}));
 			}
 			if (occurrences > 1) {
-				return createCoreAgentToolErrorResult(localize('coreAgent.applyPatch.multiple', 'Hunk matched {0} times in {1}. Provide more unique context.', occurrences, uri.fsPath));
+				return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
+					status: 'error',
+					summary: localize('coreAgent.applyPatch.multiple', 'Hunk matched {0} times in {1}. Provide more unique context.', occurrences, uri.fsPath),
+					retryable: true,
+					suggestedAction: 'Expand oldString with surrounding lines from the match snippets. Do not re-read the whole file.',
+					details: formatOccurrenceSnippets(updated, hunk.oldString),
+				}));
 			}
+			const start = updated.indexOf(hunk.oldString);
 			updated = updated.replace(hunk.oldString, hunk.newString);
+			snippetStarts.push({ start, newString: hunk.newString });
 		}
 
 		try {
@@ -154,9 +171,15 @@ export class CoreAgentApplyPatchTool implements IToolImpl {
 			return createCoreAgentToolErrorResult(localize('coreAgent.applyPatch.writeFailed', 'Could not write file: {0}', message));
 		}
 
+		const details = snippetStarts
+			.map(entry => formatSuccessfulReplacementDetails(updated, entry.start, entry.newString))
+			.filter((snippet, index, all) => all.indexOf(snippet) === index)
+			.join('\n\n');
 		return createToolSimpleTextResult(formatCoreAgentToolResult({
 			status: 'ok',
 			summary: created ? `Created ${uri.fsPath}.` : `Updated ${uri.fsPath} (${parsed.hunks.length} hunks).`,
+			suggestedAction: CORE_AGENT_EDIT_DO_NOT_REREAD,
+			details,
 		}));
 	}
 }
