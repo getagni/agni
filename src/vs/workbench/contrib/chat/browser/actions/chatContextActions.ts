@@ -304,6 +304,19 @@ class AttachSelectionToChatAction extends Action2 {
 			icon: Codicon.attach,
 			f1: true,
 			precondition: ChatContextKeys.enabled,
+			keybinding: {
+				// Bind Cmd+I / Ctrl+I to add the current editor selection to the chat
+				// input. Scoped to when focus is in a text editor with a non-empty
+				// selection so it does not collide with the Cmd+I dictation chord,
+				// which is scoped to the chat input (ChatContextKeys.inChatInput).
+				primary: KeyMod.CtrlCmd | KeyCode.KeyI,
+				weight: KeybindingWeight.WorkbenchContrib,
+				when: ContextKeyExpr.and(
+					ChatContextKeys.enabled,
+					EditorContextKeys.editorTextFocus,
+					EditorContextKeys.hasNonEmptySelection
+				),
+			},
 			menu: [{
 				id: MenuId.EditorContext,
 				group: '1_chat',

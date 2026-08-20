@@ -377,6 +377,12 @@ configurationRegistry.registerConfiguration({
 			tags: ['experimental'],
 			agentsWindow: { default: false },
 		},
+		'chat.implicitContext.includeSelection': {
+			type: 'boolean',
+			markdownDescription: nls.localize('chat.implicitContext.includeSelection', "When enabled, the current text selection in the active editor is automatically forwarded as chat context. When disabled, the selection is no longer attached automatically — use the 'Add Selection to Chat' command (bound to Cmd+I / Ctrl+I) to attach it explicitly."),
+			default: false,
+			tags: ['experimental'],
+		},
 		'chat.editing.autoAcceptDelay': {
 			type: 'number',
 			markdownDescription: nls.localize('chat.editing.autoAcceptDelay', "Delay after which changes made by chat are automatically accepted. Values are in seconds, `0` means disabled and `100` seconds is the maximum."),
