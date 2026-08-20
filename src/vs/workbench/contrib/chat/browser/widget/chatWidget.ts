@@ -466,6 +466,11 @@ export class ChatWidget extends Disposable implements IChatWidget {
 		this.agentInInput = ChatContextKeys.inputHasAgent.bindTo(contextKeyService);
 		this.requestInProgress = ChatContextKeys.requestInProgress.bindTo(contextKeyService);
 		this.hasActiveRequest = ChatContextKeys.hasActiveRequest.bindTo(contextKeyService);
+		this._register(autorun(reader => {
+			const model = viewModelObs.read(reader)?.model;
+			this.requestInProgress.set(model?.requestInProgress.read(reader) ?? false);
+			this.hasActiveRequest.set(model?.hasActiveRequest.read(reader) ?? false);
+		}));
 
 		this._register(this.chatEntitlementService.onDidChangeAnonymous(() => this.renderWelcomeViewContentIfNeeded()));
 

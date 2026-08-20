@@ -6,17 +6,17 @@ export interface IToolUseSectionOptions {
 }
 
 export function buildToolUseSection(options: IToolUseSectionOptions): string {
-	const { readFile, grepSearch, listDir, replaceString, runShell, applyPatch, askQuestions, reviewPlan } = CORE_AGENT_TOOL_OPENAI_NAMES;
+	const { readFile, indexFile, grepSearch, listDir, replaceString, runShell, applyPatch, askQuestions, reviewPlan } = CORE_AGENT_TOOL_OPENAI_NAMES;
 	const manageTodoList = ManageTodoListToolToolId;
 	const lines = [
 		'# Using tools',
-		`Prefer ${readFile} for file contents. Small source files return full contents. Large unscoped source files return a compact skeleton; pass offset/limit or ranges to read bodies.`,
+		`Prefer ${readFile} for file contents. Use ${indexFile} only when you need a low-token skeleton of a large source file. Small source files may be read directly. Large files require offset/limit or ranges.`,
 		`Use ${readFile} instead of cat/head/tail.`,
 		`Use ${grepSearch} instead of grep/rg in the terminal. Default matching is literal; set isRegexp true only when you need a regex.`,
 		`Use ${listDir} instead of ls/find for directory listings.`,
 		`Use ${replaceString} for a single unique replacement. Use ${applyPatch} to create a file or apply multiple hunks.`,
 		`Use ${runShell} for one-off shell commands (tests, builds, git status). Each call runs in an isolated sandboxed subprocess. Use background jobs only for long builds, watchers, or servers.`,
-		`Call independent read/search tools in the same turn (up to 8): multiple grep_search, read_file, and list_dir calls together. Do not search serially when the next query does not depend on the previous result.`,
+		`Call independent read/search tools in the same turn (up to 8): multiple grep_search, read_file, list_dir, and index calls together. Do not search serially when the next query does not depend on the previous result.`,
 		`Serialize edits, shell, and interactive tools. Never mix an edit with a read of the same file in one turn.`,
 		`Do not re-read a file after a successful ${replaceString} or ${applyPatch}; the tool result includes a numbered snippet of the changed region. Re-read only when an edit fails and the snippet is not enough.`,
 		'Never call a tool with empty parameters {}.',

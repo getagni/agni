@@ -8,7 +8,6 @@ import { isEqual } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { basename } from '../../../../../base/common/path.js';
 import { localize } from '../../../../../nls.js';
-import { ITreeSitterLibraryService } from '../../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import {
@@ -24,8 +23,6 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { languageFromFilePath } from '../codeIndex/codeIndex.js';
-import { IFileSkeletonParser, tryFormatFileSkeleton } from '../codeIndex/tryFormatFileSkeleton.js';
-import { TreeSitterIndexParser } from '../codeIndex/treeSitterIndexParser.js';
 import { CORE_AGENT_READ_FILE_SMALL_MAX_BYTES, CORE_AGENT_READ_FILE_SMALL_MAX_LINES, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 import { clampLineRange, createCoreAgentToolErrorResult, formatFileContentsWithLineNumbers, formatMissingParameterError, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 import { formatCoreAgentToolResult } from './coreAgentToolResult.js';
@@ -40,7 +37,7 @@ export const CoreAgentReadFileToolData: IToolData = {
 	id: CORE_AGENT_READ_FILE_TOOL_ID,
 	toolReferenceName: 'read_file',
 	displayName: localize('coreAgent.readFile.displayName', 'Read File'),
-	modelDescription: 'Read file contents. Small files may be read without a range. Large unscoped source files return a compact skeleton (imports, types, signatures with line ranges). Pass offset/limit or ranges to read bodies. Independent reads may be batched in the same turn as other read/search tools. REQUIRED: filePath. Example: read_file({"filePath":"src/foo.ts"})',
+	modelDescription: 'Read file contents. Use when you need source text. Small files may be read without a range. Large source files require offset/limit or ranges. Independent reads may be batched in the same turn as other read/search tools. Do not use index first unless you need a compact skeleton. REQUIRED: filePath. Example: read_file({"filePath":"src/foo.ts"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -67,16 +64,10 @@ export const CoreAgentReadFileToolData: IToolData = {
 
 export class CoreAgentReadFileTool implements IToolImpl {
 
-	private readonly _indexParser: IFileSkeletonParser;
-
 	constructor(
-		indexParser: IFileSkeletonParser | undefined,
 		@IFileService private readonly _fileService: IFileService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
-		@ITreeSitterLibraryService treeSitterLibraryService: ITreeSitterLibraryService,
-	) {
-		this._indexParser = indexParser ?? new TreeSitterIndexParser(treeSitterLibraryService);
-	}
+	) { }
 
 	async prepareToolInvocation(context: IToolInvocationPreparationContext, _token: CancellationToken): Promise<IPreparedToolInvocation | undefined> {
 		const params = normalizeToolParameters(context.parameters);
@@ -129,26 +120,23 @@ export class CoreAgentReadFileTool implements IToolImpl {
 		const offset = readPositiveInt(params.offset);
 		const limit = readPositiveInt(params.limit);
 		const extraRanges = parseReadRanges(params.ranges);
-		const hasRange = offset !== undefined || limit !== undefined || extraRanges.length > 0;
 		const content = await this._fileService.readFile(uri, undefined, token);
 		const text = content.value.toString();
 		const lines = text.split(/\r?\n/);
 		const isSource = !!languageFromFilePath(uri.path);
 		const isLarge = lines.length > CORE_AGENT_READ_FILE_SMALL_MAX_LINES || (stat.size ?? text.length) > CORE_AGENT_READ_FILE_SMALL_MAX_BYTES;
-		if (isSource && isLarge && !hasRange) {
-			const skeleton = await tryFormatFileSkeleton({
-				filePath: uri.path,
-				text,
-				size: stat.size ?? text.length,
-				parser: this._indexParser,
-			});
-			if (skeleton) {
-				return createToolSimpleTextResult(formatCoreAgentToolResult({
-					status: 'ok',
-					summary: `Skeleton of ${filePath} (${lines.length} lines). Pass offset/limit to read function bodies.`,
-					details: skeleton,
-				}));
-			}
+		if (isSource && isLarge && offset === undefined && limit === undefined && extraRanges.length === 0) {
+			const { indexFile, readFile } = CORE_AGENT_TOOL_OPENAI_NAMES;
+			return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
+				status: 'error',
+				summary: localize(
+					'coreAgent.readFile.rangeRequired',
+					'File is large. Pass offset and limit, or ranges, or call {0} first for a skeleton.',
+					indexFile,
+				),
+				retryable: true,
+				suggestedAction: `${readFile}({ "filePath": "${filePath}", "offset": 1, "limit": 80 })`,
+			}));
 		}
 
 		const ranges = extraRanges.length
@@ -163,16 +151,11 @@ export class CoreAgentReadFileTool implements IToolImpl {
 			chunks.push(formatted + suffix);
 		}
 		const details = chunks.join('\n\n');
-		const truncated = details.includes('more lines');
-		const { readFile } = CORE_AGENT_TOOL_OPENAI_NAMES;
 		return createToolSimpleTextResult(formatCoreAgentToolResult({
 			status: 'ok',
 			summary: `Read ${filePath} (${lines.length} lines).`,
 			details,
-			truncated,
-			suggestedAction: isSource && isLarge && !hasRange && truncated
-				? `${readFile}({ "filePath": "${filePath}", "offset": 201, "limit": 80 })`
-				: undefined,
+			truncated: details.includes('more lines'),
 		}));
 	}
 

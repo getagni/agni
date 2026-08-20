@@ -134,6 +134,7 @@ import { ChatArtifactsWidget } from '../chatArtifactsWidget.js';
 import { handleTerminalCommandPaste, isTerminalCommandInput } from '../../chatTerminalCommandPaste.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { ChatFollowups } from './chatFollowups.js';
+import { getChatExecuteToolbarDisplay } from './chatExecuteToolbarVisibility.js';
 import { IChatInputNotificationService } from './chatInputNotificationService.js';
 import { ChatGoalBannerWidget } from './chatGoalBannerWidget.js';
 import { ChatInputNotificationWidget } from './chatInputNotificationWidget.js';
@@ -3571,7 +3572,16 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 			hiddenItemStrategy: HiddenItemStrategy.NoHide,
 		}));
 		this.executeToolbar.getElement().classList.add('chat-execute-toolbar');
-		this.executeToolbar.getElement().style.display = 'none';
+		const updateExecuteToolbarVisibility = () => {
+			const hasActiveRequest = ChatContextKeys.hasActiveRequest.getValue(this.contextKeyService) ?? false;
+			this.executeToolbar.getElement().style.display = getChatExecuteToolbarDisplay(hasActiveRequest);
+		};
+		updateExecuteToolbarVisibility();
+		this._register(this.contextKeyService.onDidChangeContext(e => {
+			if (e.affectsSome(new Set([ChatContextKeys.hasActiveRequest.key]))) {
+				updateExecuteToolbarVisibility();
+			}
+		}));
 		this.executeToolbar.context = { widget } satisfies IChatExecuteActionContext;
 		this._register(this.executeToolbar.onDidChangeMenuItems(() => {
 			if (this.cachedWidth && typeof this.cachedExecuteToolbarWidth === 'number' && this.cachedExecuteToolbarWidth !== this.executeToolbar.getItemsWidth()) {
