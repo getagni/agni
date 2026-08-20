@@ -4,7 +4,7 @@ import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTool
 import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
 import { RunSubagentTool } from '../../../chat/common/tools/builtinTools/runSubagentTool.js';
 import { TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/taskCompleteTool.js';
-import { CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_INDEX_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_RUN_SUBAGENT_TOOL_ID, CORE_AGENT_SHELL_JOB_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
+import { CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_RUN_SUBAGENT_TOOL_ID, CORE_AGENT_SHELL_JOB_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 
 export enum CoreAgentToolKind {
 	ReadOnly = 'read_only',
@@ -31,11 +31,9 @@ export interface ICoreAgentScheduledToolResult<T> {
 export function classifyCoreAgentTool(nameOrId: string): CoreAgentToolKind {
 	switch (nameOrId) {
 		case CORE_AGENT_READ_FILE_TOOL_ID:
-		case CORE_AGENT_INDEX_FILE_TOOL_ID:
 		case CORE_AGENT_GREP_SEARCH_TOOL_ID:
 		case CORE_AGENT_LIST_DIR_TOOL_ID:
 		case CORE_AGENT_TOOL_OPENAI_NAMES.readFile:
-		case CORE_AGENT_TOOL_OPENAI_NAMES.indexFile:
 		case CORE_AGENT_TOOL_OPENAI_NAMES.grepSearch:
 		case CORE_AGENT_TOOL_OPENAI_NAMES.listDir:
 			return CoreAgentToolKind.ReadOnly;

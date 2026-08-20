@@ -45,8 +45,10 @@ suite('CoreAgent prompt sections', () => {
 
 	test('toolUse section allows small source reads and ranges for large files', () => {
 		const section = buildToolUseSection({ mode: 'agent' });
-		assert.match(section, /Small source files/);
+		assert.match(section, /Small source files return full contents/);
+		assert.match(section, /compact skeleton/);
 		assert.match(section, /offset\/limit or ranges/);
+		assert.doesNotMatch(section, /Use index /);
 		assert.match(section, /apply_patch/);
 	});
 
