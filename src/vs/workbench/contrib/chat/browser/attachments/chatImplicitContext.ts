@@ -38,6 +38,8 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 
 	private _implicitContextEnablement: { [mode: string]: string };
 
+	private _includeSelection: boolean;
+
 	constructor(
 		@ICodeEditorService private readonly codeEditorService: ICodeEditorService,
 		@IEditorService private readonly editorService: IEditorService,
@@ -51,6 +53,7 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		super();
 		this._currentCancelTokenSource = this._register(new MutableDisposable<CancellationTokenSource>());
 		this._implicitContextEnablement = this.configurationService.getValue<{ [mode: string]: string }>('chat.implicitContext.enabled');
+		this._includeSelection = this.configurationService.getValue<boolean>('chat.implicitContext.includeSelection');
 
 		const activeEditorDisposables = this._register(new DisposableStore());
 
@@ -111,6 +114,10 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		this._register(this.configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration('chat.implicitContext.enabled')) {
 				this._implicitContextEnablement = this.configurationService.getValue<{ [mode: string]: string }>('chat.implicitContext.enabled');
+				this.updateImplicitContext();
+			}
+			if (e.affectsConfiguration('chat.implicitContext.includeSelection')) {
+				this._includeSelection = this.configurationService.getValue<boolean>('chat.implicitContext.includeSelection');
 				this.updateImplicitContext();
 			}
 		}));
@@ -187,7 +194,7 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 		let providerContext: StringChatContextValue | undefined;
 		if (model) {
 			languageId = model.getLanguageId();
-			if (selection && !selection.isEmpty()) {
+			if (selection && !selection.isEmpty() && this._includeSelection) {
 				newValue = { uri: model.uri, range: selection } satisfies Location;
 				isSelection = true;
 			} else {
@@ -225,7 +232,7 @@ export class ChatImplicitContextContribution extends Disposable implements IWork
 				newValue = activeCell.uri;
 				const cellModel = codeEditor?.getModel();
 				if (cellModel && isEqual(cellModel.uri, activeCell.uri)) {
-					if (selection && !selection.isEmpty()) {
+					if (selection && !selection.isEmpty() && this._includeSelection) {
 						newValue = { uri: activeCell.uri, range: selection } satisfies Location;
 						isSelection = true;
 					} else if (visibleRanges.length > 0) {
