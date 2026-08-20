@@ -17,7 +17,9 @@ export interface ICoreAgentProviderProfile {
 const OPENROUTER_GLM_PROFILE: ICoreAgentProviderProfile = {
 	id: 'openrouter-glm',
 	matchModel: modelId => /glm-/i.test(modelId),
-	parallelToolCalls: false,
+	// Discovery is serial unless the model may emit multiple read/search calls in one turn.
+	parallelToolCalls: true,
+	maxParallelToolCalls: 8,
 	extraRequestFields: {
 		provider: { order: ['deepinfra', 'coreweave'] },
 	},

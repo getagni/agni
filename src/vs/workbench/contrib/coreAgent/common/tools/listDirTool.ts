@@ -32,7 +32,7 @@ export const CoreAgentListDirToolData: IToolData = {
 	id: CORE_AGENT_LIST_DIR_TOOL_ID,
 	toolReferenceName: 'list_dir',
 	displayName: localize('coreAgent.listDir.displayName', 'List Directory'),
-	modelDescription: 'List directory contents. Use instead of ls/find. REQUIRED: path. Optional: maxDepth (default 1), pattern glob. Example: list_dir({"path":"src","maxDepth":2,"pattern":"*.ts"})',
+	modelDescription: 'List directory contents. Use instead of ls/find. Independent list_dir calls may be batched in the same turn as other read/search tools. REQUIRED: path. Optional: maxDepth (default 1), pattern glob. Example: list_dir({"path":"src","maxDepth":2,"pattern":"*.ts"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {

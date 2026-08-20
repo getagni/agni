@@ -36,6 +36,13 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /run_shell/);
 	});
 
+	test('toolUse section batches independent reads and avoids post-edit re-reads', () => {
+		const section = buildToolUseSection({ mode: 'agent' });
+		assert.match(section, /same turn/);
+		assert.match(section, /Do not search serially/);
+		assert.match(section, /Do not re-read a file after a successful/);
+	});
+
 	test('toolUse section allows small source reads and ranges for large files', () => {
 		const section = buildToolUseSection({ mode: 'agent' });
 		assert.match(section, /Small source files/);

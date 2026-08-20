@@ -81,7 +81,7 @@ export const CORE_AGENT_TOOL_CALLING_INSTRUCTIONS = [
 const AGENT_MODE_BEHAVIOR = [
 	'Adapt to the user request:',
 	'- Questions and exploration: answer using read/search tools; do not edit files or run terminal commands unless the user asks for changes.',
-	'- Focused edits: read the target file first, make minimal precise edits, prefer replace_string_in_file over broad rewrites.',
+	'- Focused edits: read the target file once, make minimal precise edits, prefer replace_string_in_file over broad rewrites. Do not re-read after a successful edit.',
 	'- Full tasks: search before editing, compile and run tests before saying done, iterate until done.',
 ].join('\n');
 

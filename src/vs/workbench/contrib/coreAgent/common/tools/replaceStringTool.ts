@@ -22,6 +22,8 @@ import {
 } from '../../../chat/common/tools/languageModelToolsService.js';
 import { createToolSimpleTextResult } from '../../../chat/common/tools/builtinTools/toolHelpers.js';
 import { CORE_AGENT_REPLACE_STRING_TOOL_ID } from '../coreAgentConstants.js';
+import { CORE_AGENT_EDIT_DO_NOT_REREAD, formatNotFoundHint, formatOccurrenceSnippets, formatSuccessfulReplacementDetails } from './coreAgentEditPreview.js';
+import { formatCoreAgentToolResult } from './coreAgentToolResult.js';
 import { createCoreAgentToolErrorResult, formatMissingParameterError, getRawStringParam, getStringParam, normalizeToolParameters, resolveCoreAgentToolPath } from './coreAgentToolUtils.js';
 
 export interface ICoreAgentReplaceStringParams {
@@ -34,7 +36,7 @@ export const CoreAgentReplaceStringToolData: IToolData = {
 	id: CORE_AGENT_REPLACE_STRING_TOOL_ID,
 	toolReferenceName: 'replace_string_in_file',
 	displayName: localize('coreAgent.replaceString.displayName', 'Replace String'),
-	modelDescription: 'Replace unique text in a file. Use for surgical edits when oldString is unique. REQUIRED: filePath, oldString, newString. Read the file first. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
+	modelDescription: 'Replace unique text in a file. oldString must match exactly once, including whitespace. The result includes a numbered snippet of the new region — do not re-read the file after success. REQUIRED: filePath, oldString, newString. Example: replace_string_in_file({"filePath":"a.ts","oldString":"x","newString":"y"})',
 	source: ToolDataSource.Internal,
 	alwaysDisplayInputOutput: true,
 	inputSchema: {
@@ -73,7 +75,7 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 	async invoke(invocation: IToolInvocation, _countTokens: CountTokensCallback, _progress: ToolProgress, token: CancellationToken): Promise<IToolResult> {
 		const params = normalizeToolParameters(invocation.parameters);
 		const filePath = getStringParam(params, ['filePath', 'path', 'target_file']);
-		const oldString = getStringParam(params, ['oldString', 'old_string', 'search', 'find']);
+		const oldString = getRawStringParam(params, ['oldString', 'old_string', 'search', 'find']);
 		const newString = getRawStringParam(params, ['newString', 'new_string', 'replace', 'replacement']);
 
 		if (!filePath) {
@@ -83,7 +85,7 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 				'replace_string_in_file({ "filePath": "a.ts", "oldString": "x", "newString": "y" })',
 			));
 		}
-		if (oldString === undefined) {
+		if (oldString === undefined || oldString.length === 0) {
 			return createCoreAgentToolErrorResult(formatMissingParameterError(
 				'replace_string_in_file',
 				'oldString',
@@ -117,11 +119,24 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 		const original = content.value.toString();
 		const occurrences = original.split(oldString).length - 1;
 		if (occurrences === 0) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.notFound', 'Could not find the specified text in {0}.', uri.fsPath));
+			return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
+				status: 'error',
+				summary: localize('coreAgent.replaceString.notFound', 'Could not find the specified text in {0}.', uri.fsPath),
+				retryable: true,
+				suggestedAction: 'Retry with unique oldString from the snippets below. Do not re-read the whole file.',
+				details: formatNotFoundHint(original, oldString),
+			}));
 		}
 		if (occurrences > 1) {
-			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.multipleMatches', 'Found {0} matches in {1}. Provide more context to make the match unique.', occurrences, uri.fsPath));
+			return createCoreAgentToolErrorResult(formatCoreAgentToolResult({
+				status: 'error',
+				summary: localize('coreAgent.replaceString.multipleMatches', 'Found {0} matches in {1}. Provide more context to make the match unique.', occurrences, uri.fsPath),
+				retryable: true,
+				suggestedAction: 'Expand oldString with surrounding lines from the match snippets. Do not re-read the whole file.',
+				details: formatOccurrenceSnippets(original, oldString),
+			}));
 		}
+		const replacementStart = original.indexOf(oldString);
 		const updated = original.replace(oldString, newString);
 		try {
 			await this._fileService.writeFile(uri, VSBuffer.fromString(updated));
@@ -129,6 +144,11 @@ export class CoreAgentReplaceStringTool implements IToolImpl {
 			const message = err instanceof Error ? err.message : String(err);
 			return createCoreAgentToolErrorResult(localize('coreAgent.replaceString.writeFailed', 'Could not write file: {0}', message));
 		}
-		return createToolSimpleTextResult(localize('coreAgent.replaceString.success', 'Updated {0}.', uri.fsPath));
+		return createToolSimpleTextResult(formatCoreAgentToolResult({
+			status: 'ok',
+			summary: localize('coreAgent.replaceString.success', 'Updated {0}.', uri.fsPath),
+			suggestedAction: CORE_AGENT_EDIT_DO_NOT_REREAD,
+			details: formatSuccessfulReplacementDetails(updated, replacementStart, newString),
+		}));
 	}
 }
