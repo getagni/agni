@@ -7,7 +7,6 @@ export const CORE_AGENT_VENDOR = 'core-agent';
 export const CORE_AGENT_HELLO_AGENT_ID = 'core-agent.hello';
 
 export const CORE_AGENT_READ_FILE_TOOL_ID = 'coreAgent_readFile';
-export const CORE_AGENT_INDEX_FILE_TOOL_ID = 'coreAgent_indexFile';
 export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
 export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
@@ -19,7 +18,6 @@ export const CORE_AGENT_SHELL_JOB_TOOL_ID = 'coreAgent_runShellJob';
 /** OpenAI function names exposed to the model (must match IToolData.toolReferenceName). */
 export const CORE_AGENT_TOOL_OPENAI_NAMES = {
 	readFile: 'read_file',
-	indexFile: 'index',
 	grepSearch: 'grep_search',
 	listDir: 'list_dir',
 	replaceString: 'replace_string_in_file',
@@ -32,7 +30,7 @@ export const CORE_AGENT_TOOL_OPENAI_NAMES = {
 	reviewPlan: 'reviewPlan',
 } as const;
 
-/** Refuse to index files larger than this; the model should read_file with offset/limit instead. */
+/** Refuse to build a skeleton for files larger than this; read_file falls back to a truncated window. */
 export const CORE_AGENT_INDEX_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
 /** Maximum shell output (stdout + stderr) returned to the model in one tool call. */

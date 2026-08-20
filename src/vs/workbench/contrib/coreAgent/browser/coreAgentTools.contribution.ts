@@ -9,7 +9,6 @@ import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 
 import { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
 import { CoreAgentApplyPatchTool, CoreAgentApplyPatchToolData } from '../common/tools/applyPatchTool.js';
 import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData } from '../common/tools/grepSearchTool.js';
-import { CoreAgentIndexFileTool, CoreAgentIndexFileToolData } from '../common/tools/indexFileTool.js';
 import { CoreAgentListDirTool, CoreAgentListDirToolData } from '../common/tools/listDirTool.js';
 import { CoreAgentReadFileTool, CoreAgentReadFileToolData } from '../common/tools/readFileTool.js';
 import { CoreAgentReplaceStringTool, CoreAgentReplaceStringToolData } from '../common/tools/replaceStringTool.js';
@@ -26,13 +25,9 @@ export class CoreAgentToolsContribution extends Disposable implements IWorkbench
 	) {
 		super();
 
-		const readFileTool = instantiationService.createInstance(CoreAgentReadFileTool);
+		const readFileTool = instantiationService.createInstance(CoreAgentReadFileTool, undefined);
 		this._register(toolsService.registerTool(CoreAgentReadFileToolData, readFileTool));
 		this._register(toolsService.readToolSet.addTool(CoreAgentReadFileToolData));
-
-		const indexFileTool = instantiationService.createInstance(CoreAgentIndexFileTool, undefined);
-		this._register(toolsService.registerTool(CoreAgentIndexFileToolData, indexFileTool));
-		this._register(toolsService.readToolSet.addTool(CoreAgentIndexFileToolData));
 
 		const listDirTool = instantiationService.createInstance(CoreAgentListDirTool);
 		this._register(toolsService.registerTool(CoreAgentListDirToolData, listDirTool));
