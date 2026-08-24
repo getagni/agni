@@ -6,6 +6,7 @@
 import { IMarkdownString, MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { localize } from '../../../../../nls.js';
 import { ChatEntitlement, IChatEntitlementService } from '../../../../services/chat/common/chatEntitlementService.js';
+import { hasCustomLlmCredentials } from '../../../../services/chat/common/coreAgentMode.js';
 import { IChatSessionsService } from '../../common/chatSessionsService.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 
@@ -64,8 +65,11 @@ export function getSessionTypeAvailability(
 	}
 	// Copilot-backed types need a Copilot account (BYOK isn't supported here), so a signed-out user can't use them —
 	// unless anonymous access is enabled, which grants access without signing in.
+	// When a custom LLM endpoint is configured (CUSTOM_LLM_URL + CUSTOM_LLM_TOKEN), the agents window
+	// is driven by the user's own harness rather than a Copilot account, so the sign-in gate is skipped
+	// to match the chat interface (see chatRequiresSetup / chatSetupProviders).
 	const entitlement = chatEntitlementService.entitlement;
-	if (entitlement === ChatEntitlement.Unknown && !chatEntitlementService.anonymous && chatSessionsService.requiresCopilotSignInForSessionType(type)) {
+	if (entitlement === ChatEntitlement.Unknown && !chatEntitlementService.anonymous && !hasCustomLlmCredentials() && chatSessionsService.requiresCopilotSignInForSessionType(type)) {
 		return SessionTypeAvailability.SignInRequired;
 	}
 	// Signed in: a model targeting the type (e.g. BYOK) or an "Auto" fallback

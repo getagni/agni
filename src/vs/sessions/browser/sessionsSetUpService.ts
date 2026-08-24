@@ -26,6 +26,7 @@ import { IHostService } from '../../workbench/services/host/browser/host.js';
 import { IMarkdownRendererService } from '../../platform/markdown/browser/markdownRenderer.js';
 import { WELCOME_COMPLETE_KEY } from '../common/welcome.js';
 import { SessionsWelcomeVisibleContext } from '../common/contextkeys.js';
+import { hasCustomLlmCredentials } from '../../workbench/services/chat/common/coreAgentMode.js';
 
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { Codicon } from '../../base/common/codicons.js';
@@ -100,6 +101,17 @@ class SessionsSetUpWidget extends Disposable {
 		}
 
 		if (shouldSkipSessionsWelcome(this.environmentService)) {
+			this.onCompleted();
+			return;
+		}
+
+		// Custom LLM endpoint (CUSTOM_LLM_URL + CUSTOM_LLM_TOKEN) drives the agents
+		// window from the user's own harness, so the GitHub sign-in/sign-up welcome
+		// is unnecessary. Mark complete and skip the dialog, mirroring the chat
+		// interface's "skip GitHub setup" behavior (see chatRequiresSetup).
+		if (hasCustomLlmCredentials()) {
+			this.logService.info('[sessions welcome] Custom LLM credentials configured, skipping welcome');
+			this.storageService.store(WELCOME_COMPLETE_KEY, true, StorageScope.APPLICATION, StorageTarget.MACHINE);
 			this.onCompleted();
 			return;
 		}
