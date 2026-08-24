@@ -45,6 +45,7 @@ import {
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
 import { CoreAgentWorkspaceDiscoveryCache } from './coreAgentWorkspaceDiscoveryCache.js';
+import { matchingWorkspaceSkills } from './coreAgentWorkspaceSkills.js';
 import { formatCoreAgentRequestContextSection, serializeCoreAgentRequestContext } from './coreAgentRequestContext.js';
 import { CoreAgentHarnessMode, CoreAgentHarnessStopReason, CoreAgentMissionTerminalState, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions, ICoreAgentHarnessStructuredOutcome } from './coreAgentHarnessTypes.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
@@ -142,7 +143,7 @@ export class CoreAgentHarness {
 		}
 
 		const folders = this._workspaceContextService.getWorkspace().folders;
-		const { agentsMdSection, skillsIndexSection } = await this._discoveryCache.loadSections(this._fileService, folders, this._logService, token);
+		const { agentsMdSection, skillsIndexSection, skills } = await this._discoveryCache.loadSections(this._fileService, folders, this._logService, token);
 		const requestContext = serializeCoreAgentRequestContext(request, mode);
 		const requestContextSection = formatCoreAgentRequestContextSection(requestContext);
 		const systemPrompt = buildCoreAgentSystemPrompt(
@@ -158,6 +159,7 @@ export class CoreAgentHarness {
 			objective: userText,
 			mode,
 			planContext,
+			matchingSkillPaths: matchingWorkspaceSkills(userText, skills).map(skill => skill.filePath),
 			softBudget: options.softProgressBudget,
 			hardCap: options.hardIterationCap,
 		});
@@ -443,6 +445,7 @@ export class CoreAgentHarness {
 					hash: evidenceHash(call.name, call.parameters, resultText),
 					iteration,
 					mutating: !!value?.mutating,
+					path: getStringParam(call.parameters, ['filePath', 'path']),
 				});
 				stallDetector.record({
 					toolName: call.name,
