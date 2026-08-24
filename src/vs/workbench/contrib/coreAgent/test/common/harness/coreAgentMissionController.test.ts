@@ -19,6 +19,21 @@ import { IChatAgentHistoryEntry } from '../../../../chat/common/participants/cha
 suite('CoreAgent mission controller', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	function missionWithMutation(objective: string): CoreAgentMissionController {
+		const mission = new CoreAgentMissionController({ objective, mode: CoreAgentHarnessMode.Agent });
+		mission.recordChangedFile('a.ts');
+		mission.recordEvidence({
+			toolCallId: 'w1',
+			toolName: 'replace_string_in_file',
+			summary: 'Updated a.ts',
+			isError: false,
+			hash: 'h1',
+			iteration: 0,
+			mutating: true,
+		});
+		return mission;
+	}
+
 	test('conversational questions do not require mutations', () => {
 		assert.strictEqual(isConversationalRequest('Where is authenticate defined?'), true);
 		assert.strictEqual(isConversationalRequest('Implement tab close in the settings UI'), false);
@@ -69,6 +84,142 @@ suite('CoreAgent mission controller', () => {
 		});
 		assert.strictEqual(decision.accepted, true);
 		assert.strictEqual(mission.terminal, CoreAgentMissionTerminalState.CompletedVerified);
+	});
+
+	test('rejects typecheck-only evidence after mutations', () => {
+		const mission = missionWithMutation('Rename foo to bar in a.ts');
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'npm run typecheck-client passed',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({
+			summary: 'compiled',
+			acceptanceCriteria: ['renamed'],
+			evidenceToolCallIds: ['t1'],
+		});
+		assert.strictEqual(decision.accepted, false);
+		assert.match(decision.reason, /typecheck|compile/i);
+	});
+
+	test('rejects test-only evidence for a user-facing request', () => {
+		const mission = missionWithMutation('Remove the login screen from the agents window');
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'npm test passed',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({
+			summary: 'tests pass',
+			acceptanceCriteria: ['login gone'],
+			evidenceToolCallIds: ['t1'],
+		});
+		assert.strictEqual(decision.accepted, false);
+		assert.match(decision.reason, /runtime/i);
+	});
+
+	test('accepts runtime evidence for a user-facing request', () => {
+		const mission = missionWithMutation('Remove the login screen from the agents window');
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'playwright screenshot: login dialog absent',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({
+			summary: 'login gone',
+			acceptanceCriteria: ['login gone'],
+			evidenceToolCallIds: ['t1'],
+		});
+		assert.strictEqual(decision.accepted, true);
+	});
+
+	test('rejects completion when a matching workspace skill was not read', () => {
+		const mission = new CoreAgentMissionController({
+			objective: 'Remove the login screen from the agents window',
+			mode: CoreAgentHarnessMode.Agent,
+			matchingSkillPaths: ['.agents/skills/launch/SKILL.md'],
+		});
+		mission.recordChangedFile('a.ts');
+		mission.recordEvidence({
+			toolCallId: 'w1',
+			toolName: 'replace_string_in_file',
+			summary: 'Updated a.ts',
+			isError: false,
+			hash: 'h1',
+			iteration: 0,
+			mutating: true,
+		});
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'playwright screenshot: login dialog absent',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({
+			summary: 'login gone',
+			acceptanceCriteria: ['login gone'],
+			evidenceToolCallIds: ['t1'],
+		});
+		assert.strictEqual(decision.accepted, false);
+		assert.match(decision.reason, /skill/i);
+	});
+
+	test('accepts completion after reading the matching skill and citing runtime evidence', () => {
+		const mission = new CoreAgentMissionController({
+			objective: 'Remove the login screen from the agents window',
+			mode: CoreAgentHarnessMode.Agent,
+			matchingSkillPaths: ['.agents/skills/launch/SKILL.md'],
+		});
+		mission.recordChangedFile('a.ts');
+		mission.recordEvidence({
+			toolCallId: 'r1',
+			toolName: 'read_file',
+			summary: 'Read SKILL.md',
+			isError: false,
+			hash: 'hr',
+			iteration: 0,
+			mutating: false,
+			path: '/ws/.agents/skills/launch/SKILL.md',
+		});
+		mission.recordEvidence({
+			toolCallId: 'w1',
+			toolName: 'replace_string_in_file',
+			summary: 'Updated a.ts',
+			isError: false,
+			hash: 'h1',
+			iteration: 1,
+			mutating: true,
+		});
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'playwright screenshot: login dialog absent',
+			isError: false,
+			hash: 'h2',
+			iteration: 2,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({
+			summary: 'login gone',
+			acceptanceCriteria: ['login gone'],
+			evidenceToolCallIds: ['t1'],
+		});
+		assert.strictEqual(decision.accepted, true);
 	});
 });
 

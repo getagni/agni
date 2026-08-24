@@ -71,3 +71,8 @@ export const CORE_AGENT_GREP_MAX_PREVIEW_CHARS = 500;
 export const CORE_AGENT_LIST_DIR_MAX_ENTRIES = 500;
 /** Maximum characters of list_dir output returned to the model. */
 export const CORE_AGENT_LIST_DIR_MAX_OUTPUT_CHARS = 24_000;
+
+/** Depth-1 instruction files loaded from pointers in root AGENTS.md. */
+export const CORE_AGENT_AGENTS_MD_MAX_INCLUDES = 8;
+export const CORE_AGENT_AGENTS_MD_INCLUDE_MAX_BYTES = 32 * 1024;
+export const CORE_AGENT_AGENTS_MD_INCLUDES_MAX_TOTAL_BYTES = 48 * 1024;

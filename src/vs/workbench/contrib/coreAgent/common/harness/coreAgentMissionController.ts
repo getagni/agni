@@ -17,7 +17,10 @@ export interface ICoreAgentEvidenceRecord {
 	readonly hash: string;
 	readonly iteration: number;
 	readonly mutating: boolean;
+	readonly path?: string;
 }
+
+export type CoreAgentVerificationKind = 'runtime' | 'test' | 'compile' | 'none';
 
 export interface ICoreAgentCompletionRequest {
 	readonly summary: string;
@@ -39,6 +42,7 @@ export class CoreAgentMissionController {
 	readonly mode: CoreAgentHarnessMode;
 	readonly conversational: boolean;
 	readonly waivedVerification: boolean;
+	readonly matchingSkillPaths: readonly string[];
 
 	phase: CoreAgentMissionPhase = CoreAgentMissionPhase.Orient;
 	activeMilestone: string | undefined;
@@ -63,6 +67,7 @@ export class CoreAgentMissionController {
 		mode: CoreAgentHarnessMode;
 		planContext?: string;
 		waivedVerification?: boolean;
+		matchingSkillPaths?: readonly string[];
 		softBudget?: number;
 		hardCap?: number;
 	}) {
@@ -71,6 +76,7 @@ export class CoreAgentMissionController {
 		this.mode = options.mode;
 		this.conversational = isConversationalRequest(options.objective);
 		this.waivedVerification = options.waivedVerification === true || /\b(don't|do not|skip)\s+(tests?|verification|checks?)\b/i.test(options.objective);
+		this.matchingSkillPaths = options.matchingSkillPaths ?? [];
 		this.activeMilestone = options.planContext ? 'Implement the approved plan' : (this.conversational ? 'Answer the question' : 'Complete the requested work');
 	}
 
@@ -180,6 +186,17 @@ export class CoreAgentMissionController {
 			}
 		}
 
+		if (!request.waivedChecks && !this.waivedVerification && this.changedFiles.length && this.mode === CoreAgentHarnessMode.Agent) {
+			const kindDecision = this._evaluateEvidenceKinds(evidenceIds);
+			if (kindDecision) {
+				return kindDecision;
+			}
+			const skillDecision = this._evaluateMatchingSkills();
+			if (skillDecision) {
+				return skillDecision;
+			}
+		}
+
 		this.complete(CoreAgentMissionTerminalState.CompletedVerified);
 		return { accepted: true, reason: request.summary || 'Task complete.', terminal: CoreAgentMissionTerminalState.CompletedVerified };
 	}
@@ -224,6 +241,37 @@ export class CoreAgentMissionController {
 			`Evidence IDs: ${[...this.evidence.keys()].slice(-8).join(', ') || '(none)'}`,
 		].join('\n');
 	}
+
+	private _evaluateEvidenceKinds(evidenceIds: readonly string[]): ICoreAgentCompletionDecision | undefined {
+		const kinds = evidenceIds
+			.map(id => this.evidence.get(id))
+			.filter((record): record is ICoreAgentEvidenceRecord => !!record)
+			.map(record => classifyVerificationKind(record.toolName, record.summary))
+			.filter(kind => kind !== 'none');
+		if (isUserFacingRequest(this.objective)) {
+			if (!kinds.includes('runtime')) {
+				return { accepted: false, reason: 'User-facing changes require runtime evidence of the original symptom, not only tests or typecheck.' };
+			}
+			return undefined;
+		}
+		if (kinds.length === 0 || kinds.every(kind => kind === 'compile')) {
+			return { accepted: false, reason: 'Compile/typecheck is not sufficient completion evidence. Cite tests or runtime checks.' };
+		}
+		return undefined;
+	}
+
+	private _evaluateMatchingSkills(): ICoreAgentCompletionDecision | undefined {
+		for (const skillPath of this.matchingSkillPaths) {
+			const read = [...this.evidence.values()].some(record =>
+				!record.isError
+				&& record.toolName === CORE_AGENT_TOOL_OPENAI_NAMES.readFile
+				&& evidencePathMatchesSkill(record.path, skillPath));
+			if (!read) {
+				return { accepted: false, reason: `Read matching workspace skill before completing: ${skillPath}` };
+			}
+		}
+		return undefined;
+	}
 }
 
 export function looksLikeCoreAgentVerification(toolName: string, summary: string, hash: string): boolean {
@@ -233,6 +281,33 @@ export function looksLikeCoreAgentVerification(toolName: string, summary: string
 		return /test|build|compile|lint|typecheck|playwright|assert|pass/.test(text) || /test|build|compile|lint|typecheck/.test(hash);
 	}
 	return /test passed|verified|screenshot|assert/.test(text);
+}
+
+export function classifyVerificationKind(toolName: string, summary: string): CoreAgentVerificationKind {
+	const text = `${toolName} ${summary}`.toLowerCase();
+	if (/\b(playwright|screenshot|cdp)\b/.test(text) || /\blaunch\b/.test(text) || /running (window|process|workbench|app)/.test(text)) {
+		return 'runtime';
+	}
+	if (/\b(typecheck|tsc\b|compile-client)\b/.test(text) || (/\b(compile|build)\b/.test(text) && !/\btest/.test(text))) {
+		return 'compile';
+	}
+	if (/\b(test|lint|spec|jest|mocha|pytest|assert|pass|verified)\b/.test(text)) {
+		return 'test';
+	}
+	return 'none';
+}
+
+export function isUserFacingRequest(objective: string): boolean {
+	return /\b(interface|layout|styling|copy|screen|window|dialog|overlay|visible|login|button|menu|panel)\b/i.test(objective);
+}
+
+export function evidencePathMatchesSkill(evidencePath: string | undefined, skillPath: string): boolean {
+	if (!evidencePath) {
+		return false;
+	}
+	const a = evidencePath.replace(/\\/g, '/');
+	const b = skillPath.replace(/\\/g, '/');
+	return a === b || a.endsWith(`/${b}`) || a.endsWith(b);
 }
 
 export function isConversationalRequest(objective: string): boolean {
