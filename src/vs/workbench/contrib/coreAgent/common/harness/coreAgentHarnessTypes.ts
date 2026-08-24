@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES, CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS, CORE_AGENT_DEFAULT_SOFT_PROGRESS_BUDGET, CORE_AGENT_HARD_ITERATION_CAP } from '../coreAgentConstants.js';
+import { CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES, CORE_AGENT_TURN_WINDOW } from '../coreAgentConstants.js';
 
 export interface ICoreAgentHarnessIterationLog {
 	readonly iteration: number;
@@ -20,17 +20,16 @@ export interface ICoreAgentHarnessRunOptions {
 	readonly parallelScheduler?: boolean;
 	readonly compaction?: boolean;
 	readonly subagents?: boolean;
+	readonly turnWindow?: number;
 	readonly softProgressBudget?: number;
 	readonly hardIterationCap?: number;
 	readonly inputWindowTokens?: number;
 	readonly maxParallelTools?: number;
 }
 
-export const DEFAULT_CORE_AGENT_HARNESS_OPTIONS: Required<Pick<ICoreAgentHarnessRunOptions, 'maxIterations' | 'maxRepeatedToolFailures' | 'softProgressBudget' | 'hardIterationCap'>> = {
-	maxIterations: CORE_AGENT_DEFAULT_MAX_TOOL_ITERATIONS,
+export const DEFAULT_CORE_AGENT_HARNESS_OPTIONS: Required<Pick<ICoreAgentHarnessRunOptions, 'maxRepeatedToolFailures' | 'turnWindow'>> = {
 	maxRepeatedToolFailures: CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES,
-	softProgressBudget: CORE_AGENT_DEFAULT_SOFT_PROGRESS_BUDGET,
-	hardIterationCap: CORE_AGENT_HARD_ITERATION_CAP,
+	turnWindow: CORE_AGENT_TURN_WINDOW,
 };
 
 export enum CoreAgentHarnessMode {

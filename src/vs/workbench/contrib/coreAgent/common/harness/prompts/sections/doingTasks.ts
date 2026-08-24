@@ -17,7 +17,7 @@ export function buildDoingTasksSection(options: IDoingTasksSectionOptions): stri
 	if (options.allowEdits && options.allowTerminal) {
 		lines.push(
 			'Complete work end to end. Do not call a partial implementation done.',
-			'Follow the Mission verify ranking before calling done. Compile and typecheck do not finish the task.',
+			'If you changed code, compile and run the relevant tests before saying done. If the project has no compile step or test command, say so instead of claiming done. Skip this only when the user explicitly asks not to run those checks.',
 		);
 	}
 

@@ -6,6 +6,7 @@ import { IChatResponsePart, ILanguageModelChatMetadata, ILanguageModelChatRespon
 import { IChatAgentHistoryEntry, IChatAgentRequest } from '../../../chat/common/participants/chatAgents.js';
 import { IChatProgress } from '../../../chat/common/chatService/chatService.js';
 import { IToolData, IToolImpl, IToolInvocation, IToolResult } from '../../../chat/common/tools/languageModelToolsService.js';
+import { AskQuestionsToolData, AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { MockLanguageModelToolsService } from '../../../chat/test/common/tools/mockLanguageModelToolsService.js';
 import { CoreAgentHarness } from '../../common/harness/coreAgentHarness.js';
 import { ICoreAgentHarnessRunOptions, ICoreAgentHarnessStructuredOutcome } from '../../common/harness/coreAgentHarnessTypes.js';
@@ -114,6 +115,16 @@ export async function runScriptedEval(options: {
 				invoke: async () => ({ content: [{ kind: 'text', value: 'file data' }] }),
 			};
 			tools.registerEvalTool(CoreAgentReadFileToolData, readFileTool);
+		}
+		if (![...tools.getTools()].some(tool => tool.id === AskQuestionsToolId)) {
+			tools.registerEvalTool(AskQuestionsToolData, {
+				invoke: async () => ({
+					content: [{
+						kind: 'text',
+						value: JSON.stringify({ answers: { Stuck: { selected: ['Continue'], freeText: null, skipped: false } } }),
+					}],
+				}),
+			});
 		}
 
 		let modelTurns = 0;

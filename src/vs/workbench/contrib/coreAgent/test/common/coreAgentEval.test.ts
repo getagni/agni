@@ -6,6 +6,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { ChatAgentLocation } from '../../../chat/common/constants.js';
 import { IChatAgentHistoryEntry } from '../../../chat/common/participants/chatAgents.js';
 import { IToolInvocation } from '../../../chat/common/tools/languageModelToolsService.js';
+import { AskQuestionsToolData, AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { CoreAgentHarnessStopReason } from '../../common/harness/coreAgentHarnessTypes.js';
 import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID } from '../../common/coreAgentConstants.js';
 import { CoreAgentGrepSearchToolData } from '../../common/tools/grepSearchTool.js';
@@ -297,11 +298,11 @@ suite('CoreAgent deterministic evals', () => {
 		assert.ok(outcome.approximateContextTokens >= 0);
 	});
 
-	test('stuck loop is bounded rather than free-running', async () => {
-		const { outcome, modelTurns } = await runScriptedEval({
-			message: 'keep searching',
-			harnessOptions: { maxIterations: 6, maxRepeatedToolFailures: 10 },
-			turns: Array.from({ length: 6 }, (_, i) => [{
+	test('stuck loop thinks then asks instead of exhausting budget', async () => {
+		const { outcome, modelTurns, tools, progress } = await runScriptedEval({
+			message: 'Implement foo in a.ts',
+			harnessOptions: { maxIterations: 8, maxRepeatedToolFailures: 10 },
+			turns: Array.from({ length: 8 }, (_, i) => [{
 				type: 'tool_use' as const,
 				name: 'read_file',
 				toolCallId: `c${i}`,
@@ -309,12 +310,109 @@ suite('CoreAgent deterministic evals', () => {
 			}]),
 		});
 		assert.ok(outcome);
-		assert.ok(modelTurns <= 6);
+		assert.ok(modelTurns <= 8);
+		assert.ok(tools.invocations.some(call => call.toolId === AskQuestionsToolId));
+		assert.ok(!progress.some(part => part.kind === 'markdownContent' && /mission budget|no-progress tool calls/i.test(part.content.value)));
 		assert.ok(
 			outcome.stopReason === CoreAgentHarnessStopReason.MaxIterations
-			|| outcome.stopReason === CoreAgentHarnessStopReason.Stuck
-			|| outcome.stopReason === CoreAgentHarnessStopReason.BudgetExhausted
-			|| outcome.stopReason === CoreAgentHarnessStopReason.CircuitBreaker,
+			|| outcome.stopReason === CoreAgentHarnessStopReason.Completed
+			|| outcome.stopReason === CoreAgentHarnessStopReason.BlockedUserInput
+			|| outcome.stopReason === CoreAgentHarnessStopReason.CompletedVerified,
 		);
+		assert.notStrictEqual(outcome.stopReason, CoreAgentHarnessStopReason.BudgetExhausted);
+		assert.notStrictEqual(outcome.stopReason, CoreAgentHarnessStopReason.Stuck);
+	});
+
+	test('Stop on stall ask is blocked_user_input', async () => {
+		const { outcome, progress } = await runScriptedEval({
+			message: 'Implement foo in a.ts',
+			harnessOptions: { maxIterations: 8 },
+			registerTools: tools => {
+				tools.registerEvalTool(CoreAgentReadFileToolData, {
+					invoke: async () => ({ content: [{ kind: 'text', value: 'file data' }] }),
+				});
+				tools.registerEvalTool(AskQuestionsToolData, {
+					invoke: async () => ({
+						content: [{
+							kind: 'text',
+							value: JSON.stringify({ answers: { Stuck: { selected: ['Stop here'], freeText: null, skipped: false } } }),
+						}],
+					}),
+				});
+			},
+			turns: Array.from({ length: 8 }, (_, i) => [{
+				type: 'tool_use' as const,
+				name: 'read_file',
+				toolCallId: `c${i}`,
+				parameters: { filePath: 'a.ts' },
+			}]),
+		});
+		assert.ok(outcome);
+		assert.strictEqual(outcome.stopReason, CoreAgentHarnessStopReason.BlockedUserInput);
+		assert.ok(!progress.some(part => part.kind === 'markdownContent' && /mission budget/i.test(part.content.value)));
+	});
+
+	test('unique-read thrash on an edit request asks after thinking', async () => {
+		const { tools, progress, outcome } = await runScriptedEval({
+			message: 'Implement logging in the service',
+			harnessOptions: { maxIterations: 20 },
+			turns: Array.from({ length: 16 }, (_, i) => [{
+				type: 'tool_use' as const,
+				name: 'read_file',
+				toolCallId: `r${i}`,
+				parameters: { filePath: `file${i}.ts` },
+			}]),
+		});
+		assert.ok(outcome);
+		assert.ok(tools.invocations.some(call => call.toolId === AskQuestionsToolId));
+		assert.ok(!progress.some(part => part.kind === 'markdownContent' && /mission budget/i.test(part.content.value)));
+	});
+
+	test('conversational lookup does not thrash-ask', async () => {
+		const { tools, outcome } = await runScriptedEval({
+			message: 'Where is authenticate defined?',
+			harnessOptions: { maxIterations: 14 },
+			turns: [
+				...Array.from({ length: 12 }, (_, i) => [{
+					type: 'tool_use' as const,
+					name: 'read_file',
+					toolCallId: `r${i}`,
+					parameters: { filePath: `file${i}.ts` },
+				}]),
+				[{ type: 'text' as const, value: 'authenticate is in a.ts.' }],
+			],
+		});
+		assert.ok(outcome);
+		assert.ok(!tools.invocations.some(call => call.toolId === AskQuestionsToolId));
+	});
+
+	test('turn window asks at 3 and Continue resumes', async () => {
+		const { tools, outcome, progress } = await runScriptedEval({
+			message: 'Implement unique edits',
+			harnessOptions: { maxIterations: 6, turnWindow: 3 },
+			registerTools: tools => {
+				tools.registerEvalTool(CoreAgentReplaceStringToolData, {
+					invoke: async () => ({ content: [{ kind: 'text', value: 'updated' }] }),
+				});
+				tools.registerEvalTool(AskQuestionsToolData, {
+					invoke: async () => ({
+						content: [{
+							kind: 'text',
+							value: JSON.stringify({ answers: { 'Continue?': { selected: ['Continue'], freeText: null, skipped: false } } }),
+						}],
+					}),
+				});
+			},
+			turns: [
+				[{ type: 'tool_use', name: 'replace_string_in_file', toolCallId: 'w1', parameters: { filePath: 'a.ts', oldString: 'a', newString: 'b' } }],
+				[{ type: 'tool_use', name: 'replace_string_in_file', toolCallId: 'w2', parameters: { filePath: 'b.ts', oldString: 'a', newString: 'b' } }],
+				[{ type: 'tool_use', name: 'replace_string_in_file', toolCallId: 'w3', parameters: { filePath: 'c.ts', oldString: 'a', newString: 'b' } }],
+				[{ type: 'text', value: 'Working through remaining files.' }],
+			],
+		});
+		assert.ok(outcome);
+		assert.ok(tools.invocations.some(call => call.toolId === AskQuestionsToolId));
+		assert.ok(!progress.some(part => part.kind === 'markdownContent' && /mission budget/i.test(part.content.value)));
+		assert.notStrictEqual(outcome.stopReason, CoreAgentHarnessStopReason.BudgetExhausted);
 	});
 });

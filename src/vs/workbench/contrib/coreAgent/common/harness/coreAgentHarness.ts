@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { localize } from '../../../../../nls.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -24,9 +25,10 @@ import {
 	CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY,
 	CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY,
 	CORE_AGENT_RUN_SUBAGENT_TOOL_ID,
-	CORE_AGENT_STALL_NO_PROGRESS_LIMIT,
+	CORE_AGENT_STALL_THRASH_LIMIT,
 	CORE_AGENT_SUBAGENTS_CONFIG_KEY,
 	CORE_AGENT_TOOL_OPENAI_NAMES,
+	CORE_AGENT_TURN_WINDOW,
 	CORE_AGENT_VENDOR,
 } from '../coreAgentConstants.js';
 import { resolveCoreAgentProviderProfile } from '../coreAgentProviderProfile.js';
@@ -45,13 +47,13 @@ import {
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
 import { CoreAgentWorkspaceDiscoveryCache } from './coreAgentWorkspaceDiscoveryCache.js';
-import { matchingWorkspaceSkills } from './coreAgentWorkspaceSkills.js';
 import { formatCoreAgentRequestContextSection, serializeCoreAgentRequestContext } from './coreAgentRequestContext.js';
 import { CoreAgentHarnessMode, CoreAgentHarnessStopReason, CoreAgentMissionTerminalState, DEFAULT_CORE_AGENT_HARNESS_OPTIONS, ICoreAgentHarnessRunOptions, ICoreAgentHarnessStructuredOutcome } from './coreAgentHarnessTypes.js';
 import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, stripOpenRouterRoutingSuffix } from '../../../../services/chat/common/coreAgentMode.js';
 import { getStringParam, normalizeToolParameters } from '../tools/coreAgentToolUtils.js';
 import { CoreAgentRepeatedToolFailureTracker } from './coreAgentHarnessCircuitBreaker.js';
-import { CoreAgentStallDetector } from './coreAgentStallDetector.js';
+import { CoreAgentStallDetector, CoreAgentStallAction } from './coreAgentStallDetector.js';
+import { decideCoreAgentAskOutcome } from './coreAgentAskDecision.js';
 import {
 	ensureToolCallIds,
 	formatHarnessIterationTrace,
@@ -123,13 +125,10 @@ export class CoreAgentHarness {
 
 		const modelId = this._resolveLanguageModelIdentifier(request.userSelectedModelId);
 		const profile = resolveCoreAgentProviderProfile(modelId);
-		const maxIterations = Math.min(
-			options.maxIterations ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxIterations,
-			options.hardIterationCap ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.hardIterationCap,
-		);
+		const maxIterations = options.maxIterations;
+		const turnWindow = options.turnWindow ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.turnWindow ?? CORE_AGENT_TURN_WINDOW;
 		const maxRepeatedToolFailures = options.maxRepeatedToolFailures ?? DEFAULT_CORE_AGENT_HARNESS_OPTIONS.maxRepeatedToolFailures;
 		const failureTracker = new CoreAgentRepeatedToolFailureTracker(maxRepeatedToolFailures);
-		const stallDetector = new CoreAgentStallDetector(CORE_AGENT_STALL_NO_PROGRESS_LIMIT, CORE_AGENT_STALL_NO_PROGRESS_LIMIT * 2, CORE_AGENT_STALL_NO_PROGRESS_LIMIT * 3);
 		const missionEnabled = this._flag(options.missionController, CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY, true);
 		const parallelEnabled = this._flag(options.parallelScheduler, CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY, true) && profile.parallelToolCalls !== false;
 		const compactionEnabled = this._flag(options.compaction, CORE_AGENT_COMPACTION_CONFIG_KEY, true);
@@ -143,7 +142,7 @@ export class CoreAgentHarness {
 		}
 
 		const folders = this._workspaceContextService.getWorkspace().folders;
-		const { agentsMdSection, skillsIndexSection, skills } = await this._discoveryCache.loadSections(this._fileService, folders, this._logService, token);
+		const { agentsMdSection, skillsIndexSection } = await this._discoveryCache.loadSections(this._fileService, folders, this._logService, token);
 		const requestContext = serializeCoreAgentRequestContext(request, mode);
 		const requestContextSection = formatCoreAgentRequestContextSection(requestContext);
 		const systemPrompt = buildCoreAgentSystemPrompt(
@@ -159,9 +158,10 @@ export class CoreAgentHarness {
 			objective: userText,
 			mode,
 			planContext,
-			matchingSkillPaths: matchingWorkspaceSkills(userText, skills).map(skill => skill.filePath),
-			softBudget: options.softProgressBudget,
-			hardCap: options.hardIterationCap,
+		});
+		const stallDetector = new CoreAgentStallDetector({
+			enableThrash: missionEnabled && mode === CoreAgentHarnessMode.Agent && !mission.conversational,
+			thrashLimit: CORE_AGENT_STALL_THRASH_LIMIT,
 		});
 		const messages: IChatMessage[] = [
 			{
@@ -179,23 +179,32 @@ export class CoreAgentHarness {
 		const debug = isCustomLlmDebugEnabled();
 		let explanationTurnPending = false;
 		let completionReminderSent = false;
+		let forceAskNext = false;
+		let windowTurn = 0;
+		let pendingAskKind: 'stall' | 'window' | undefined;
 
 		if (debug) {
-			this._logService.info(`[CoreAgent][harness] start mode=${mode} tools=${summarizeOpenAiToolDefinitionsForLog(openAiTools)} maxIterations=${maxIterations}`);
+			this._logService.info(`[CoreAgent][harness] start mode=${mode} tools=${summarizeOpenAiToolDefinitionsForLog(openAiTools)} maxIterations=${maxIterations ?? 'unbounded'} turnWindow=${turnWindow}`);
 			this._logService.info(`[CoreAgent][harness] system prompt:\n${systemPrompt}`);
 		}
 
-		for (let iteration = 0; iteration < maxIterations; iteration++) {
+		for (let iteration = 0; ; iteration++) {
+			if (maxIterations !== undefined && iteration >= maxIterations) {
+				this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(collector.trace)}`);
+				progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
+				return finish(CoreAgentHarnessStopReason.MaxIterations);
+			}
 			if (token.isCancellationRequested) {
 				mission.complete(CoreAgentMissionTerminalState.Cancelled);
 				return finish(CoreAgentHarnessStopReason.Cancelled, {}, mission.terminal);
 			}
 
-			const budgetTerminal = missionEnabled ? mission.evaluateBudget(iteration) : undefined;
-			if (budgetTerminal) {
-				mission.complete(budgetTerminal);
-				progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.budget', 'Stopped because the mission budget was exhausted.')) }]);
-				return finish(budgetTerminal === CoreAgentMissionTerminalState.Stuck ? CoreAgentHarnessStopReason.Stuck : CoreAgentHarnessStopReason.BudgetExhausted, {}, budgetTerminal);
+			windowTurn++;
+			const windowAsk = missionEnabled && mode === CoreAgentHarnessMode.Agent && windowTurn === turnWindow;
+			const askThisTurn = missionEnabled && (forceAskNext || windowAsk);
+			if (askThisTurn) {
+				pendingAskKind = windowAsk ? 'window' : 'stall';
+				forceAskNext = false;
 			}
 
 			if (compactionEnabled) {
@@ -207,12 +216,15 @@ export class CoreAgentHarness {
 			}
 
 			const checkpoint = mission.consumePendingCheckpoint();
-			if (checkpoint) {
+			if (askThisTurn) {
+				messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('ask') }] });
+			} else if (checkpoint) {
 				messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: checkpoint }] });
+				stallDetector.noteThinkSent();
 			}
 
 			const lmOptions: ICoreAgentLanguageModelRequestOptions = openAiTools.length
-				? { tools: openAiTools, toolChoice: 'auto' }
+				? { tools: openAiTools, toolChoice: askThisTurn ? { type: 'function', function: { name: CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions } } : 'auto' }
 				: {};
 
 			if (debug) {
@@ -278,7 +290,20 @@ export class CoreAgentHarness {
 					toolResults: [],
 				});
 				if (debug) {
-					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} complete — no tool calls, stopping`);
+					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} complete — no tool calls${askThisTurn ? ' (forced ask)' : ', stopping'}`);
+				}
+				if (askThisTurn) {
+					messages.push(assistantMessageFromResponse(responseText, []));
+					const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
+					if (decision === 'stop' || decision === 'unavailable') {
+						return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
+							? localize('coreAgent.needDecision', 'I need a decision to continue.')
+							: undefined);
+					}
+					stallDetector.resetEpisode();
+					windowTurn = 0;
+					pendingAskKind = undefined;
+					continue;
 				}
 				if (isExplanationTurn) {
 					return finish(CoreAgentHarnessStopReason.CircuitBreaker, {}, CoreAgentMissionTerminalState.Failed);
@@ -287,7 +312,7 @@ export class CoreAgentHarness {
 					progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.emptyResponse', 'The model returned an empty response.')) }]);
 					return finish(CoreAgentHarnessStopReason.EmptyOutput);
 				}
-				if (missionEnabled && mission.changedFiles.length > 0 && !mission.conversational && !completionReminderSent && iteration + 1 < maxIterations) {
+				if (missionEnabled && mission.changedFiles.length > 0 && !mission.conversational && !completionReminderSent && (maxIterations === undefined || iteration + 1 < maxIterations)) {
 					messages.push(assistantMessageFromResponse(responseText, []));
 					messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('completion') }] });
 					completionReminderSent = true;
@@ -321,7 +346,30 @@ export class CoreAgentHarness {
 				userResolvedTarget: mission.userResolvedTarget,
 			});
 			const { allowed, blocked } = filterBlockedToolUses(normalizedToolUses, ambiguity.block);
+			const hasAskQuestions = normalizedToolUses.some(toolUse =>
+				toolUse.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || resolveToolIdFromOpenAiName(toolUse.name, availableTools) === AskQuestionsToolId);
 			messages.push(assistantMessageFromResponse(responseText, normalizedToolUses));
+			if (askThisTurn && !hasAskQuestions) {
+				for (const toolUse of normalizedToolUses) {
+					const skipped = 'Skipped: need a user decision before more tools.';
+					messages.push({
+						role: ChatMessageRole.User,
+						content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: skipped }], true)],
+					});
+					toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: skipped, isError: true });
+				}
+				collector.addIteration(iterationLog);
+				const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
+				if (decision === 'stop' || decision === 'unavailable') {
+					return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
+						? localize('coreAgent.needDecision', 'I need a decision to continue.')
+						: undefined);
+				}
+				stallDetector.resetEpisode();
+				windowTurn = 0;
+				pendingAskKind = undefined;
+				continue;
+			}
 			if (blocked.length) {
 				const reason = ambiguity.reason ?? 'Ask one focused question before editing or launching.';
 				for (const toolUse of blocked) {
@@ -409,6 +457,7 @@ export class CoreAgentHarness {
 			});
 
 			let verifiedComplete = false;
+			let stallAction: CoreAgentStallAction = 'none';
 			for (const item of executed) {
 				const call = item.call;
 				const value = item.value;
@@ -437,7 +486,7 @@ export class CoreAgentHarness {
 					collector.addMutation({ path: value.path, toolCallId: call.toolCallId });
 					mission.recordChangedFile(value.path);
 				}
-				const progressed = mission.recordEvidence({
+				const evidence = mission.recordEvidence({
 					toolCallId: call.toolCallId,
 					toolName: call.name,
 					summary: resultText.slice(0, 240),
@@ -445,17 +494,32 @@ export class CoreAgentHarness {
 					hash: evidenceHash(call.name, call.parameters, resultText),
 					iteration,
 					mutating: !!value?.mutating,
-					path: getStringParam(call.parameters, ['filePath', 'path']),
 				});
-				stallDetector.record({
-					toolName: call.name,
-					parameters: call.parameters,
-					resultPreview: resultText,
-					isError,
-					madeProgress: progressed,
-				});
+				if (missionEnabled) {
+					const kind = classifyCoreAgentTool(call.toolId ?? call.name);
+					stallAction = stallDetector.record({
+						toolName: call.name,
+						parameters: call.parameters,
+						resultPreview: resultText,
+						isError,
+						novelHash: evidence.novelHash,
+						mutating: !!value?.mutating,
+						verification: evidence.verification && !isError,
+						isReadSearch: kind === CoreAgentToolKind.ReadOnly,
+						isAskQuestions: call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId,
+					});
+				}
 				if (call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId) {
 					mission.markClarificationAsked();
+					if (!isError && decideCoreAgentAskOutcome(resultText) === 'stop') {
+						return this._stopForUserDecision(mission, finish, progress);
+					}
+					if (!isError) {
+						stallDetector.resetEpisode();
+						windowTurn = 0;
+						pendingAskKind = undefined;
+						stallAction = 'none';
+					}
 				}
 				if ((call.name === CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete || call.toolId === TaskCompleteToolId) && !isError) {
 					const decision = mission.evaluateCompletion({
@@ -493,22 +557,78 @@ export class CoreAgentHarness {
 				return finish(CoreAgentHarnessStopReason.CircuitBreaker, {}, CoreAgentMissionTerminalState.Failed);
 			}
 
-			const stall = missionEnabled ? (mission.shouldEscalateStall() ?? 'none') : 'none';
-			if (stall === 'stuck') {
-				mission.complete(CoreAgentMissionTerminalState.Stuck);
-				progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.stuck', 'Stopped after repeated no-progress tool calls.')) }]);
-				return finish(CoreAgentHarnessStopReason.Stuck, {}, mission.terminal);
-			}
-			if (stall === 'refocus' || stall === 'replan') {
+			if (missionEnabled && stallAction === 'think') {
 				mission.noteRefocus();
-				mission.setPendingCheckpoint(mission.formatReminder(stall));
+				mission.setPendingCheckpoint(mission.formatReminder('think'));
+				stallDetector.noteThinkSent();
+			} else if (missionEnabled && stallAction === 'ask') {
+				forceAskNext = true;
+				mission.setPendingCheckpoint(mission.formatReminder('ask'));
 			}
 		}
+	}
 
-		this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(collector.trace)}`);
-		progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
-		mission.complete(CoreAgentMissionTerminalState.BudgetExhausted);
-		return finish(CoreAgentHarnessStopReason.MaxIterations, {}, mission.terminal);
+	private _stopForUserDecision(
+		mission: CoreAgentMissionController,
+		finish: (stopReason: CoreAgentHarnessStopReason, extra?: IChatAgentResult, terminal?: CoreAgentMissionTerminalState) => ICoreAgentHarnessResult,
+		progress: (parts: IChatProgress[]) => void,
+		message?: string,
+	): ICoreAgentHarnessResult {
+		mission.complete(CoreAgentMissionTerminalState.BlockedUserInput);
+		if (message) {
+			progress([{ kind: 'markdownContent', content: new MarkdownString(message) }]);
+		}
+		return finish(CoreAgentHarnessStopReason.BlockedUserInput, {}, mission.terminal);
+	}
+
+	private async _fallbackAskQuestions(
+		request: IChatAgentRequest,
+		mission: CoreAgentMissionController,
+		kind: 'stall' | 'window',
+		countTokens: CountTokensCallback,
+		token: CancellationToken,
+		messages: IChatMessage[],
+	): Promise<'stop' | 'continue' | 'unavailable'> {
+		const lastEvidence = [...mission.evidence.values()].at(-1)?.summary ?? '(none)';
+		const callId = generateUuid();
+		const parameters = {
+			questions: [{
+				header: kind === 'window' ? 'Continue?' : 'Stuck',
+				question: `Not converging on: ${mission.objective.slice(0, 180)}`,
+				message: lastEvidence.slice(0, 200),
+				options: [
+					{ label: 'Continue', recommended: true },
+					{ label: 'Change approach' },
+					{ label: 'Stop here' },
+				],
+				allowFreeformInput: true,
+			}],
+		};
+		try {
+			const toolResult = await this._languageModelToolsService.invokeTool({
+				callId,
+				toolId: AskQuestionsToolId,
+				parameters,
+				context: {
+					sessionResource: request.sessionResource,
+					workingDirectory: request.workingDirectory,
+				},
+				chatRequestId: request.requestId,
+				chatStreamToolCallId: callId,
+			}, countTokens, token);
+			const resultText = stringifyToolResultContent(toolResult.content) || '(empty result)';
+			messages.push({
+				role: ChatMessageRole.User,
+				content: [{ type: 'text', value: `User decision: ${resultText}` }],
+			});
+			return decideCoreAgentAskOutcome(resultText);
+		} catch (err) {
+			if (token.isCancellationRequested) {
+				throw err;
+			}
+			this._logService.warn('[CoreAgent] fallback askQuestions failed', err);
+			return 'unavailable';
+		}
 	}
 
 	private _flag(override: boolean | undefined, key: string, defaultValue: boolean): boolean {

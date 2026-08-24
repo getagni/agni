@@ -34,11 +34,11 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.match(prompt, /# Bias to action/);
 		assert.match(prompt, /# Mission/);
 		assert.doesNotMatch(prompt, /Chat panel vs Agents window|composite bar|session tabs/i);
+		assert.doesNotMatch(prompt, /budget_exhausted|mission budget was exhausted/i);
 		assert.match(prompt, /# Workspace skills/);
 		assert.match(prompt, /# User-facing changes/);
 		assert.match(prompt, /end to end/i);
-		assert.match(prompt, /never sufficient/i);
-		assert.doesNotMatch(prompt, /compile and run the relevant tests before saying done/i);
+		assert.match(prompt, /compile and run the relevant tests before saying done/i);
 		assert.ok(prompt.indexOf('# Workspace skills') < idx);
 		assert.ok(prompt.indexOf('# User-facing changes') < idx);
 		assert.ok(prompt.length < 20_000, `agent prompt grew too large: ${prompt.length}`);

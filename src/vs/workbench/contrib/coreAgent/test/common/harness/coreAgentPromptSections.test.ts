@@ -80,11 +80,13 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /files changed|files were edited/i);
 	});
 
-	test('doing tasks in agent mode requires end-to-end work against the Mission verify ranking', () => {
+	test('doing tasks in agent mode requires end-to-end compile and tests before saying done', () => {
 		const section = buildDoingTasksSection({ allowEdits: true, allowTerminal: true });
 		assert.match(section, /end to end/i);
-		assert.match(section, /Mission verify ranking/i);
-		assert.doesNotMatch(section, /compile and run the relevant tests before saying done/i);
+		assert.match(section, /compile and run the relevant tests before saying done/i);
+		assert.match(section, /no compile step or test command/i);
+		assert.match(section, /explicitly asks not to/i);
+		assert.doesNotMatch(section, /as much as possible|when they prove the claim|when appropriate/i);
 	});
 
 	test('doing tasks in read-only mode omits the compile and test gate', () => {
@@ -93,9 +95,9 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /read-only/i);
 	});
 
-	test('agent mode behavior requires Mission-ranked verification before saying done', () => {
-		assert.match(AGENT_MODE_BEHAVIOR, /Mission ranking/i);
-		assert.doesNotMatch(AGENT_MODE_BEHAVIOR, /compile and run tests before saying done/i);
+	test('agent mode behavior requires compile and tests before saying done', () => {
+		assert.match(AGENT_MODE_BEHAVIOR, /compile and run tests before saying done/i);
+		assert.doesNotMatch(AGENT_MODE_BEHAVIOR, /when appropriate/i);
 	});
 
 	test('workspace skills tell the model to read matching skill files', () => {
@@ -117,12 +119,12 @@ suite('CoreAgent prompt sections', () => {
 		assert.doesNotMatch(section, /chat-session-tabs|chat-composite-bar|playwright|\.agents\/|Code OSS/i);
 	});
 
-	test('mission section is generic, ranks verification, and does not name this product\'s UI surfaces', () => {
+	test('mission section is generic and does not name this product\'s UI surfaces', () => {
 		const section = buildMissionSection(CoreAgentHarnessMode.Agent);
 		assert.match(section, /# Mission/);
 		assert.match(section, /materially different targets/i);
-		assert.match(section, /never sufficient/i);
-		assert.match(section, /Orient before mutating/i);
 		assert.doesNotMatch(section, /Chat panel|Agents window|session tabs|composite bar|Code OSS/i);
+		assert.doesNotMatch(section, /budget_exhausted|mission budget/i);
+		assert.match(section, /askQuestions/);
 	});
 });

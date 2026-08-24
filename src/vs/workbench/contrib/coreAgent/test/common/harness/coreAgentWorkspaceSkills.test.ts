@@ -10,7 +10,6 @@ import { IWorkspaceFolder } from '../../../../../../platform/workspace/common/wo
 import {
 	formatWorkspaceSkillsIndexSection,
 	loadWorkspaceSkills,
-	matchingWorkspaceSkills,
 	parseSkillIndexMetadata,
 	type IWorkspaceSkillIndexEntry,
 } from '../../../common/harness/coreAgentWorkspaceSkills.js';
@@ -198,24 +197,5 @@ suite('CoreAgent workspace skills', () => {
 		);
 		assert.deepStrictEqual(entries, []);
 		assert.strictEqual(warnings.length, 0);
-	});
-
-	test('matches a launch skill for a user-facing request', () => {
-		const matched = matchingWorkspaceSkills(
-			'Remove the login screen from the agents window',
-			[
-				{ name: 'launch', description: 'Boot the app with playwright.', filePath: '.agents/skills/launch/SKILL.md' },
-				{ name: 'review', description: 'Review pull requests.', filePath: '.github/skills/review/SKILL.md' },
-			],
-		);
-		assert.deepStrictEqual(matched.map(skill => skill.name), ['launch']);
-	});
-
-	test('does not match unrelated skills on a non-user-facing rename', () => {
-		const matched = matchingWorkspaceSkills(
-			'Rename foo to bar in a.ts',
-			[{ name: 'launch', description: 'Boot the app with playwright.', filePath: '.agents/skills/launch/SKILL.md' }],
-		);
-		assert.deepStrictEqual(matched, []);
 	});
 });

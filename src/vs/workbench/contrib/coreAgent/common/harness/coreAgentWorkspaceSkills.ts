@@ -8,7 +8,6 @@ import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IWorkspaceFolder } from '../../../../../platform/workspace/common/workspace.js';
 import { SKILL_FILENAME } from '../../../chat/common/promptSyntax/config/promptFileLocations.js';
 import { CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
-import { isUserFacingRequest } from './coreAgentMissionController.js';
 
 /** Workspace-relative folders that follow the Agent Skills layout (`<folder>/<name>/SKILL.md`). */
 export const CORE_AGENT_WORKSPACE_SKILL_SOURCE_FOLDERS = [
@@ -23,36 +22,6 @@ export interface IWorkspaceSkillIndexEntry {
 	readonly name: string;
 	readonly description: string;
 	readonly filePath: string;
-}
-
-const SKILL_STOPWORDS = new Set(['this', 'that', 'with', 'from', 'your', 'have', 'will', 'when', 'into', 'using', 'used', 'file', 'files', 'skill', 'workspace']);
-
-export function matchingWorkspaceSkills(objective: string, skills: readonly IWorkspaceSkillIndexEntry[]): IWorkspaceSkillIndexEntry[] {
-	const userFacing = isUserFacingRequest(objective);
-	const objectiveTokens = significantTokens(objective);
-	return skills.filter(skill => {
-		const blob = `${skill.name} ${skill.description}`;
-		if (userFacing && /\b(launch|playwright|screenshot)\b/i.test(blob)) {
-			return true;
-		}
-		let overlap = 0;
-		for (const token of significantTokens(blob)) {
-			if (objectiveTokens.has(token)) {
-				overlap++;
-			}
-		}
-		return overlap >= 2;
-	});
-}
-
-function significantTokens(text: string): Set<string> {
-	const tokens = new Set<string>();
-	for (const match of text.toLowerCase().matchAll(/\b[a-z][a-z0-9]{3,}\b/g)) {
-		if (!SKILL_STOPWORDS.has(match[0])) {
-			tokens.add(match[0]);
-		}
-	}
-	return tokens;
 }
 
 export function parseSkillIndexMetadata(content: string, folderName: string): { name: string; description: string } {
