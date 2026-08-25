@@ -7,7 +7,6 @@ import { ChatAgentLocation } from '../../../chat/common/constants.js';
 import { IChatAgentHistoryEntry } from '../../../chat/common/participants/chatAgents.js';
 import { IToolInvocation } from '../../../chat/common/tools/languageModelToolsService.js';
 import { AskQuestionsToolData, AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
-import { TaskCompleteToolData } from '../../../chat/common/tools/builtinTools/taskCompleteTool.js';
 import { CoreAgentHarnessStopReason } from '../../common/harness/coreAgentHarnessTypes.js';
 import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID } from '../../common/coreAgentConstants.js';
 import { CoreAgentGrepSearchToolData } from '../../common/tools/grepSearchTool.js';
@@ -281,35 +280,6 @@ suite('CoreAgent deterministic evals', () => {
 		assert.ok(outcome);
 		assert.ok(outcome.mutations.length >= 1);
 		assert.ok(outcome.normalizedCalls.some(call => call.name === 'run_shell'));
-		assert.strictEqual(outcome.stopReason, CoreAgentHarnessStopReason.CompletedVerified);
-	});
-
-	test('task_complete is accepted from ledger evidence without citing tool-call IDs', async () => {
-		const { outcome } = await runScriptedEval({
-			message: 'Rename foo to bar in a.ts and run tests',
-			registerTools: service => {
-				service.registerEvalTool(CoreAgentReadFileToolData, {
-					invoke: async () => ({ content: [{ kind: 'text', value: 'const foo = 1;' }] }),
-				});
-				service.registerEvalTool(CoreAgentReplaceStringToolData, {
-					invoke: async () => ({ content: [{ kind: 'text', value: 'Updated /ws/a.ts.' }] }),
-				});
-				service.registerEvalTool(CoreAgentEvalToolCatalog.runShell, {
-					invoke: async () => ({ content: [{ kind: 'text', value: 'npm test passed' }] }),
-				});
-				service.registerEvalTool(TaskCompleteToolData, {
-					invoke: async () => ({ content: [{ kind: 'text', value: 'done' }] }),
-				});
-			},
-			turns: [
-				[{ type: 'tool_use', name: 'read_file', toolCallId: 'r1', parameters: { filePath: 'a.ts' } }],
-				[{ type: 'tool_use', name: 'replace_string_in_file', toolCallId: 'w1', parameters: { filePath: 'a.ts', oldString: 'foo', newString: 'bar' } }],
-				[{ type: 'tool_use', name: 'run_shell', toolCallId: 't1', parameters: { command: 'npm test' } }],
-				[{ type: 'tool_use', name: 'task_complete', toolCallId: 'done', parameters: { summary: 'Renamed and tests passed.' } }],
-			],
-		});
-		assert.ok(outcome);
-		assert.strictEqual(outcome.stopReason, CoreAgentHarnessStopReason.CompletedVerified);
 	});
 
 	test('context pressure still completes after oversized tool output', async () => {

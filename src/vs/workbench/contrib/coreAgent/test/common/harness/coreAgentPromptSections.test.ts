@@ -125,7 +125,6 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /Orient before mutating/i);
 		assert.doesNotMatch(section, /Chat panel|Agents window|session tabs|composite bar|Code OSS/i);
 		assert.doesNotMatch(section, /budget_exhausted|mission budget/i);
-		assert.doesNotMatch(section, /evidenceToolCallIds/);
 		assert.match(section, /askQuestions/);
 	});
 });

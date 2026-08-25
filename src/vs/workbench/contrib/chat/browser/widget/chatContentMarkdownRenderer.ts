@@ -8,7 +8,7 @@ import { IRenderedMarkdown, MarkdownRenderOptions } from '../../../../../base/br
 import { getDefaultHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegateFactory.js';
 import { IMarkdownString } from '../../../../../base/common/htmlContent.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { type MarkedExtension } from '../../../../../base/common/marked/marked.js';
+import { type MarkedExtension, type Tokens } from '../../../../../base/common/marked/marked.js';
 import { IMarkdownRenderer, IMarkdownRendererService } from '../../../../../platform/markdown/browser/markdownRenderer.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -18,6 +18,7 @@ import product from '../../../../../platform/product/common/product.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { AGENT_HOST_SCHEME } from '../../../../../platform/agentHost/common/agentHostUri.js';
 import { AGENT_HOST_SESSION_LINK_SCHEME } from '../../../../../platform/agentHost/common/openSessionLink.js';
+import { buildChatFileLinkUri, CHAT_FILE_LINK_SCHEME } from '../../../../../platform/agentHost/common/chatFileLink.js';
 
 const _remoteImageDisallowed = () => false;
 
@@ -39,9 +40,85 @@ const literalSingleTildeExtension: MarkedExtension = {
 	}]
 };
 
+/**
+ * Matches a bare file mention such as `file.ts`, `src/vs/foo.ts`,
+ * `src/vs/foo.ts:42`, `src/vs/foo.ts:42:10`, or `./relative/file.ts`.
+ *
+ * The pattern requires a `.` + extension so plain words (`foo`, `see`) are
+ * never treated as files. The lookbehind `(?<![/:@\w.])` keeps the match from
+ * landing inside a URL (`https://example.com/file.ts`) or gluing onto a
+ * preceding word/extension, and the prefix group only accepts `./` / `../`
+ * (not a bare `/` that is really part of `//` in a URL). Path characters are
+ * limited to `[\w@\-./]` so the pattern naturally refuses to start inside code
+ * spans (backticks) or markdown links (`[]()`) — those characters are not path
+ * chars, so the match never lands at index 0 there and marked's own tokenizers
+ * handle them instead.
+ *
+ * Group 1 is an optional `./` / `../` prefix; group 2 is the path plus an
+ * optional `:line[:col]` suffix. The lookahead lets a single trailing
+ * punctuation mark sit after the path without being swallowed.
+ */
+const filePathPattern = /(?<![/:@\w.])(\.?\.?\/)?([\w@\-./]+?\.[\w]+(?::\d+(?::\d+)?)?)(?=[.,;:!?)\]]?(?:\s|$))/;
+
+function matchFilePath(src: string): RegExpExecArray | null {
+	// Only consider matches that start at the beginning of `src`: marked tries
+	// inline extensions before `inlineText`, so when the path is at position 0
+	// we emit the link directly; otherwise we return `undefined` and let
+	// `inlineText` (clipped via `start`) consume the prefix first.
+	const match = filePathPattern.exec(src);
+	return match && match.index === 0 ? match : null;
+}
+
+/**
+ * A marked.js inline tokenizer that turns bare file mentions in chat model
+ * output into clickable `chat-file-link://` links. The actual workspace
+ * resolution happens in the opener registered by the file-link contribution.
+ */
+const chatFileLinkExtension: MarkedExtension = {
+	extensions: [{
+		name: 'chatFileLink',
+		level: 'inline',
+		start(src) {
+			const match = filePathPattern.exec(src);
+			return match ? match.index : undefined;
+		},
+		tokenizer: source => {
+			const match = matchFilePath(source);
+			if (!match) {
+				return undefined;
+			}
+			const prefix = match[1] ?? '';
+			const pathWithLine = match[2];
+			if (!pathWithLine) {
+				return undefined;
+			}
+			// The visible link text keeps the original `./` / `../` prefix, but
+			// the href carries a normalized workspace-relative path (prefix
+			// stripped) so the opener can resolve it cleanly. An optional
+			// `:line[:col]` suffix is preserved in the href so the opener can
+			// position the cursor.
+			const linkToken: Tokens.Generic = {
+				type: 'link',
+				raw: prefix + pathWithLine,
+				href: buildChatFileLinkUri(pathWithLine),
+				title: null,
+				text: prefix + pathWithLine,
+				tokens: [{ type: 'text', raw: prefix + pathWithLine, text: prefix + pathWithLine }],
+			};
+			return linkToken;
+		},
+	}]
+};
+
 function renderPlainTextMarkdown(markdown: IMarkdownString, outElement?: HTMLElement): IRenderedMarkdown | undefined {
 	const value = markdown.value;
 	if (!value || value.includes('\n') || nonPlainTextMarkdownSyntax.test(value) || gfmAutolink.test(value) || gfmStrikethrough.test(value) || blockMarkdownSyntax.test(value)) {
+		return undefined;
+	}
+	// File mentions need the marked tokenizer (chatFileLinkExtension), so they
+	// must not take the plaintext fast path even when the rest of the string
+	// has no markdown syntax.
+	if (filePathPattern.test(value)) {
 		return undefined;
 	}
 
@@ -97,18 +174,20 @@ export const allowedChatMarkdownHtmlTags = Object.freeze([
 ]);
 
 export function getChatMarkdownRenderOptions(options?: MarkdownRenderOptions): MarkdownRenderOptions {
+	const markedExtensions = options?.markedExtensions ?? [];
+	const augmentedExtensions = markedExtensions.includes(chatFileLinkExtension) && markedExtensions.includes(literalSingleTildeExtension)
+		? markedExtensions
+		: [...markedExtensions, literalSingleTildeExtension, chatFileLinkExtension];
 	return {
 		...options,
-		markedExtensions: options?.markedExtensions?.includes(literalSingleTildeExtension)
-			? options.markedExtensions
-			: [...(options?.markedExtensions ?? []), literalSingleTildeExtension],
+		markedExtensions: augmentedExtensions,
 		sanitizerConfig: {
 			replaceWithPlaintext: true,
 			allowedTags: {
 				override: allowedChatMarkdownHtmlTags,
 			},
 			...options?.sanitizerConfig,
-			allowedLinkSchemes: { augment: [product.urlProtocol, 'copilot-skill', Schemas.vscodeBrowser, AGENT_HOST_SCHEME, AGENT_HOST_SESSION_LINK_SCHEME] },
+			allowedLinkSchemes: { augment: [product.urlProtocol, 'copilot-skill', Schemas.vscodeBrowser, AGENT_HOST_SCHEME, AGENT_HOST_SESSION_LINK_SCHEME, CHAT_FILE_LINK_SCHEME] },
 			remoteImageIsAllowed: _remoteImageDisallowed,
 		}
 	};

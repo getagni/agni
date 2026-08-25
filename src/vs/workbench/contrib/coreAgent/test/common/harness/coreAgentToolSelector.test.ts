@@ -7,9 +7,8 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { AskQuestionsToolId } from '../../../../chat/common/tools/builtinTools/askQuestionsTool.js';
 import { ReviewPlanToolId } from '../../../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { TaskCompleteToolData } from '../../../../chat/common/tools/builtinTools/taskCompleteTool.js';
 import { CoreAgentHarnessMode } from '../../../common/harness/coreAgentHarnessTypes.js';
-import { getCoreAgentToolIdsForMode, resolveCoreAgentTools } from '../../../common/harness/coreAgentToolSelector.js';
+import { getCoreAgentToolIdsForMode } from '../../../common/harness/coreAgentToolSelector.js';
 import {
 	CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,
@@ -35,17 +34,6 @@ suite('CoreAgent tool selector', () => {
 		assert.ok(ids.includes(CORE_AGENT_SHELL_JOB_TOOL_ID));
 		assert.ok(ids.includes(AskQuestionsToolId));
 		assert.ok(ids.includes('task_complete'));
-	});
-
-	test('task_complete overlay is a summary stop signal, not an evidence-ID citation', () => {
-		const tools = resolveCoreAgentTools(CoreAgentHarnessMode.Agent, [TaskCompleteToolData]);
-		const complete = tools.find(tool => tool.id === 'task_complete');
-		assert.ok(complete);
-		const properties = complete.inputSchema?.properties ?? {};
-		assert.ok(properties['summary']);
-		assert.strictEqual(properties['evidenceToolCallIds'], undefined);
-		assert.strictEqual(properties['waivedChecks'], undefined);
-		assert.doesNotMatch(complete.modelDescription, /evidenceToolCallIds/);
 	});
 
 	test('Plan mode excludes edit and shell tools', () => {

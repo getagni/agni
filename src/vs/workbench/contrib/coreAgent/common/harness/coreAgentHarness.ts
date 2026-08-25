@@ -314,12 +314,6 @@ export class CoreAgentHarness {
 					progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.emptyResponse', 'The model returned an empty response.')) }]);
 					return finish(CoreAgentHarnessStopReason.EmptyOutput);
 				}
-				if (missionEnabled && mode === CoreAgentHarnessMode.Agent && !mission.conversational) {
-					const decision = mission.evaluateCompletion({ summary: responseText.trim() });
-					if (decision.accepted) {
-						return finish(CoreAgentHarnessStopReason.CompletedVerified, {}, CoreAgentMissionTerminalState.CompletedVerified);
-					}
-				}
 				if (missionEnabled && mission.changedFiles.length > 0 && !mission.conversational && !completionReminderSent && (maxIterations === undefined || iteration + 1 < maxIterations)) {
 					messages.push(assistantMessageFromResponse(responseText, []));
 					messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('completion') }] });
@@ -534,6 +528,8 @@ export class CoreAgentHarness {
 					const decision = mission.evaluateCompletion({
 						summary: String(call.parameters['summary'] ?? resultText),
 						acceptanceCriteria: Array.isArray(call.parameters['acceptanceCriteria']) ? call.parameters['acceptanceCriteria'] as string[] : undefined,
+						evidenceToolCallIds: Array.isArray(call.parameters['evidenceToolCallIds']) ? call.parameters['evidenceToolCallIds'] as string[] : undefined,
+						waivedChecks: call.parameters['waivedChecks'] === true,
 					});
 					if (decision.accepted) {
 						collector.addEvidence({ toolCallId: call.toolCallId, summary: decision.reason });
