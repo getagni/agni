@@ -35,6 +35,7 @@ suite('CoreAgent prompt snapshots', () => {
 		assert.match(prompt, /# Mission/);
 		assert.doesNotMatch(prompt, /Chat panel vs Agents window|composite bar|session tabs/i);
 		assert.doesNotMatch(prompt, /budget_exhausted|mission budget was exhausted/i);
+		assert.doesNotMatch(prompt, /evidenceToolCallIds/);
 		assert.match(prompt, /# Workspace skills/);
 		assert.match(prompt, /# User-facing changes/);
 		assert.match(prompt, /end to end/i);

@@ -4,9 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { basename, dirname } from '../../../../../base/common/resources.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
-import { ISearchComplete, ISearchService, QueryType, resultIsMatch } from '../../../../services/search/common/search.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { IFolderQuery, ISearchComplete, ISearchService, QueryType, resultIsMatch } from '../../../../services/search/common/search.js';
 import {
 	CountTokensCallback,
 	IPreparedToolInvocation,
@@ -52,7 +55,7 @@ export const CoreAgentGrepSearchToolData: IToolData = {
 		properties: {
 			query: { type: 'string', description: 'Text or regex pattern to search for. Always required — never call with {}.' },
 			isRegexp: { type: 'boolean', description: 'Set to true for regex search. Defaults to false (literal).' },
-			path: { type: 'string', description: 'Optional workspace-relative directory to search in.' },
+			path: { type: 'string', description: 'Optional workspace-relative file or directory to search in.' },
 			glob: { type: 'string', description: 'Optional glob include pattern such as **/*.ts.' },
 			include: { type: 'string', description: 'Optional include glob; alias of glob.' },
 			exclude: { type: 'string', description: 'Optional exclude glob.' },
@@ -142,11 +145,26 @@ export function formatGrepSearchResults(
 	return { text: formatted.text, truncated };
 }
 
+export function toGrepSearchFolderQuery(resource: URI, isDirectory: boolean): IFolderQuery {
+	if (!isDirectory) {
+		return {
+			folder: dirname(resource),
+			includePattern: { [escapeGrepGlob(basename(resource))]: true },
+		};
+	}
+	return { folder: resource };
+}
+
+function escapeGrepGlob(value: string): string {
+	return value.replace(/([?*[\]])/g, '[$1]');
+}
+
 export class CoreAgentGrepSearchTool implements IToolImpl {
 
 	constructor(
 		@ISearchService private readonly _searchService: ISearchService,
 		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
+		@IFileService private readonly _fileService: IFileService,
 	) { }
 
 	async prepareToolInvocation(context: IToolInvocationPreparationContext, _token: CancellationToken): Promise<IPreparedToolInvocation | undefined> {
@@ -173,17 +191,25 @@ export class CoreAgentGrepSearchTool implements IToolImpl {
 		let folderQueries = workingDirectory
 			? [{ folder: workingDirectory }]
 			: folders.map(folder => ({ folder: folder.uri }));
+		let includePattern = parsed.include ? { [parsed.include]: true } : undefined;
 		if (parsed.path) {
 			try {
 				const scoped = resolveCoreAgentToolPath(parsed.path, workingDirectory, this._workspaceContextService);
-				folderQueries = [{ folder: scoped }];
+				let isDirectory = true;
+				try {
+					isDirectory = (await this._fileService.stat(scoped)).isDirectory;
+				} catch {
+					// Missing paths stay folder queries; the search service drops folders that do not exist.
+				}
+				folderQueries = [toGrepSearchFolderQuery(scoped, isDirectory)];
+				if (!isDirectory) {
+					includePattern = undefined;
+				}
 			} catch (err) {
 				const message = err instanceof Error ? err.message : String(err);
 				return createCoreAgentToolErrorResult(message);
 			}
 		}
-
-		const includePattern = parsed.include ? { [parsed.include]: true } : undefined;
 		const excludePattern = parsed.exclude ? { [parsed.exclude]: true } : undefined;
 
 		let searchResult: ISearchComplete;

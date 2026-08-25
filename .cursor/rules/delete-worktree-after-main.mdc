@@ -1,0 +1,21 @@
+---
+description: Delete a git worktree once its work is on main
+alwaysApply: true
+---
+
+# Delete worktrees after work is on main
+
+When a worktree's changes are on `main` (merged, cherry-picked, or committed onto main), **delete that worktree in the same turn**. Do not leave it for a later session. Do not ask first.
+
+## Required cleanup
+
+1. Confirm the work is on `main` (`git merge-base --is-ancestor <branch> main` or the files/commits match).
+2. `git worktree remove --force <path>` (or `git worktree prune` plus remove a leftover unregistered directory under `.worktrees/`).
+3. `git branch -d <branch>` when the branch is fully contained in `main`.
+4. Verify with `git worktree list` that the path is gone.
+
+## Do not
+
+- Keep a worktree "just in case" after main already has the work
+- Delete **other** worktrees (only the one whose work just landed)
+- `git worktree remove` a worktree whose unique commits or uncommitted work are **not** on main

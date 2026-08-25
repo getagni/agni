@@ -7,10 +7,11 @@ import assert from 'assert';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
+import { IFileService, IFileStat } from '../../../../../../platform/files/common/files.js';
 import { FileMatch, ISearchComplete, ISearchService, ITextQuery, OneLineRange, TextSearchMatch } from '../../../../../services/search/common/search.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../../platform/workspace/common/workspace.js';
 import { IToolInvocation, IToolResultTextPart } from '../../../../chat/common/tools/languageModelToolsService.js';
-import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData, formatGrepSearchResults, parseGrepSearchParams } from '../../../common/tools/grepSearchTool.js';
+import { CoreAgentGrepSearchTool, CoreAgentGrepSearchToolData, formatGrepSearchResults, parseGrepSearchParams, toGrepSearchFolderQuery } from '../../../common/tools/grepSearchTool.js';
 
 function getTextContent(result: { content: readonly { kind: string; value?: unknown }[] }): string {
 	const part = result.content.find((p): p is IToolResultTextPart => p.kind === 'text');
@@ -117,7 +118,7 @@ suite('CoreAgent grepSearchTool', () => {
 	});
 
 	suite('CoreAgentGrepSearchTool.invoke', () => {
-		function createTool(searchImpl?: (query: ITextQuery) => ISearchComplete) {
+		function createTool(searchImpl?: (query: ITextQuery) => ISearchComplete, isDirectory = true) {
 			const folderUri = URI.file('/workspace');
 			const folder = { uri: folderUri, name: 'workspace' } as IWorkspaceFolder;
 			const workspaceService = {
@@ -126,7 +127,12 @@ suite('CoreAgent grepSearchTool', () => {
 			const searchService = {
 				textSearch: async (query: ITextQuery) => searchImpl?.(query) ?? createSearchComplete([]),
 			} as ISearchService;
-			return new CoreAgentGrepSearchTool(searchService, workspaceService);
+			const fileService = {
+				async stat() {
+					return { isDirectory } as IFileStat;
+				},
+			} as unknown as IFileService;
+			return new CoreAgentGrepSearchTool(searchService, workspaceService, fileService);
 		}
 
 		test('returns validation error instead of throwing for missing query', async () => {
@@ -177,6 +183,49 @@ suite('CoreAgent grepSearchTool', () => {
 			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
 			assert.ok(result.toolResultError);
 			assert.match(getTextContent(result), /boom/);
+		});
+
+		test('searches a file path using the parent folder so ripgrep cwd is a directory', async () => {
+			let captured: ITextQuery | undefined;
+			const tool = createTool(query => {
+				captured = query;
+				return createSearchComplete(['found it']);
+			}, false);
+			const result = await tool.invoke({
+				callId: '1',
+				toolId: 'coreAgent_grepSearch',
+				parameters: {
+					query: 'IChatWidget|implements|attachmentModel',
+					isRegexp: true,
+					path: 'src/vs/sessions/contrib/chat/browser/newChatWidget.ts',
+				},
+			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
+			assert.ok(!result.toolResultError);
+			assert.strictEqual(captured?.folderQueries[0].folder.fsPath, '/workspace/src/vs/sessions/contrib/chat/browser');
+			assert.deepStrictEqual(captured?.folderQueries[0].includePattern, { 'newChatWidget.ts': true });
+		});
+
+		test('searches a directory path as a folder', async () => {
+			let captured: ITextQuery | undefined;
+			const tool = createTool(query => {
+				captured = query;
+				return createSearchComplete(['found it']);
+			}, true);
+			await tool.invoke({
+				callId: '1',
+				toolId: 'coreAgent_grepSearch',
+				parameters: { query: 'needle', path: 'src' },
+			} as unknown as IToolInvocation, async () => 0, { report: () => { } }, CancellationToken.None);
+			assert.strictEqual(captured?.folderQueries[0].folder.fsPath, '/workspace/src');
+			assert.strictEqual(captured?.folderQueries[0].includePattern, undefined);
+		});
+	});
+
+	suite('toGrepSearchFolderQuery', () => {
+		test('escapes glob characters in file names', () => {
+			const query = toGrepSearchFolderQuery(URI.file('/workspace/src/file[0].ts'), false);
+			assert.strictEqual(query.folder.fsPath, '/workspace/src');
+			assert.deepStrictEqual(query.includePattern, { 'file[[]0[]].ts': true });
 		});
 	});
 });

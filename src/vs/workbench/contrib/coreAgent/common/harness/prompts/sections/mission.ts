@@ -16,7 +16,7 @@ export function buildMissionSection(mode: CoreAgentHarnessMode): string {
 		'- Tests: otherwise run the tests that would fail without the change.',
 		'- Compile and typecheck are never sufficient evidence of the original symptom.',
 		mode === CoreAgentHarnessMode.Agent
-			? `Autonomous tasks complete only by calling ${taskComplete} with summary, acceptanceCriteria, and evidenceToolCallIds. Conversational lookup may complete with a direct answer. Cite ranked evidence, not compile output.`
+			? `Autonomous tasks complete by calling ${taskComplete} with a summary when recorded evidence meets the ranked Verify bar. Conversational lookup may complete with a direct answer. The harness checks recorded results; compile output is never enough.`
 			: 'In Plan mode, finish by writing the plan; do not edit files.',
 		`If you are not converging, take a different action or ask with ${askQuestions}. The harness will ask rather than stop.`,
 	].join('\n');
