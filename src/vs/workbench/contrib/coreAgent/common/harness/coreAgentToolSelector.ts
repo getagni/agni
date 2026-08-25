@@ -73,15 +73,13 @@ function overlayCoreAgentToolData(tool: IToolData): IToolData {
 		return {
 			...tool,
 			toolReferenceName: CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete,
-			modelDescription: 'Signal verified completion of an autonomous task. Use when acceptance criteria are met and you can cite evidence tool-call IDs. Do not use after unresolved errors, incomplete todos, or mutations without post-change verification unless the user waived checks. REQUIRED: summary. Provide acceptanceCriteria and evidenceToolCallIds.',
+			modelDescription: 'Signal verified completion of an autonomous task. Use when acceptance criteria are met and recorded tool results prove them. Do not use after unresolved errors, incomplete todos, or mutations without post-change verification unless the user waived checks. REQUIRED: summary.',
 			inputSchema: {
 				type: 'object',
 				required: ['summary'],
 				properties: {
 					summary: { type: 'string', description: 'Brief summary of what was accomplished.' },
 					acceptanceCriteria: { type: 'array', items: { type: 'string' }, description: 'Criteria that were satisfied.' },
-					evidenceToolCallIds: { type: 'array', items: { type: 'string' }, description: 'Tool-call IDs that prove those criteria.' },
-					waivedChecks: { type: 'boolean', description: 'Set true only when the user explicitly waived verification.' },
 				},
 			},
 		};

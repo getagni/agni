@@ -56,7 +56,7 @@ suite('CoreAgent mission controller', () => {
 		assert.match(decision.reason, /verification/i);
 	});
 
-	test('accepts completion with post-mutation evidence ids', () => {
+	test('accepts completion from ledger post-mutation tests without citing tool-call IDs', () => {
 		const mission = new CoreAgentMissionController({ objective: 'Rename foo to bar in a.ts', mode: CoreAgentHarnessMode.Agent });
 		mission.recordChangedFile('a.ts');
 		mission.recordEvidence({
@@ -80,7 +80,6 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'renamed and tested',
 			acceptanceCriteria: ['foo renamed', 'tests pass'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, true);
 		assert.strictEqual(mission.terminal, CoreAgentMissionTerminalState.CompletedVerified);
@@ -100,7 +99,6 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'compiled',
 			acceptanceCriteria: ['renamed'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, false);
 		assert.match(decision.reason, /typecheck|compile/i);
@@ -120,7 +118,6 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'tests pass',
 			acceptanceCriteria: ['login gone'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, false);
 		assert.match(decision.reason, /runtime/i);
@@ -140,7 +137,6 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'login gone',
 			acceptanceCriteria: ['login gone'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, true);
 	});
@@ -173,13 +169,12 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'login gone',
 			acceptanceCriteria: ['login gone'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, false);
 		assert.match(decision.reason, /skill/i);
 	});
 
-	test('accepts completion after reading the matching skill and citing runtime evidence', () => {
+	test('accepts completion after reading the matching skill with runtime evidence on the ledger', () => {
 		const mission = new CoreAgentMissionController({
 			objective: 'Remove the login screen from the agents window',
 			mode: CoreAgentHarnessMode.Agent,
@@ -217,9 +212,72 @@ suite('CoreAgent mission controller', () => {
 		const decision = mission.evaluateCompletion({
 			summary: 'login gone',
 			acceptanceCriteria: ['login gone'],
-			evidenceToolCallIds: ['t1'],
 		});
 		assert.strictEqual(decision.accepted, true);
+	});
+
+	test('rejects completion when verification is stale after a later mutation', () => {
+		const mission = missionWithMutation('Rename foo to bar in a.ts');
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'npm test passed',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		mission.recordChangedFile('a.ts');
+		mission.recordEvidence({
+			toolCallId: 'w2',
+			toolName: 'replace_string_in_file',
+			summary: 'Updated a.ts again',
+			isError: false,
+			hash: 'h3',
+			iteration: 2,
+			mutating: true,
+		});
+		const decision = mission.evaluateCompletion({ summary: 'done' });
+		assert.strictEqual(decision.accepted, false);
+		assert.match(decision.reason, /post-mutation verification/i);
+	});
+
+	test('does not treat a task_complete summary as verification evidence', () => {
+		const mission = missionWithMutation('Rename foo to bar in a.ts');
+		mission.recordEvidence({
+			toolCallId: 'done',
+			toolName: 'task_complete',
+			summary: 'All tests pass',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: false,
+		});
+		const decision = mission.evaluateCompletion({ summary: 'All tests pass' });
+		assert.strictEqual(decision.accepted, false);
+		assert.match(decision.reason, /verification|compile|test/i);
+	});
+
+	test('accepts run_shell tests recorded as mutating tools', () => {
+		const mission = missionWithMutation('Rename foo to bar in a.ts');
+		mission.recordEvidence({
+			toolCallId: 't1',
+			toolName: 'run_shell',
+			summary: 'npm test passed',
+			isError: false,
+			hash: 'h2',
+			iteration: 1,
+			mutating: true,
+		});
+		const decision = mission.evaluateCompletion({ summary: 'renamed and tested' });
+		assert.strictEqual(decision.accepted, true);
+	});
+
+	test('completion reminder does not ask the model to cite tool-call IDs', () => {
+		const mission = new CoreAgentMissionController({ objective: 'Rename foo to bar in a.ts', mode: CoreAgentHarnessMode.Agent });
+		const reminder = mission.formatReminder('completion');
+		assert.match(reminder, /task_complete/);
+		assert.doesNotMatch(reminder, /evidenceToolCallIds/);
 	});
 });
 

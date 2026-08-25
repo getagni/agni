@@ -25,8 +25,6 @@ export type CoreAgentVerificationKind = 'runtime' | 'test' | 'compile' | 'none';
 export interface ICoreAgentCompletionRequest {
 	readonly summary: string;
 	readonly acceptanceCriteria?: readonly string[];
-	readonly evidenceToolCallIds?: readonly string[];
-	readonly waivedChecks?: boolean;
 }
 
 export interface ICoreAgentCompletionDecision {
@@ -94,13 +92,13 @@ export class CoreAgentMissionController {
 			this.failures.push(record.summary);
 			this.retries++;
 		}
-		if (record.mutating && !record.isError) {
+		if (this._isFileMutation(record) && !record.isError) {
 			this.lastMutationIteration = record.iteration;
 			this.phase = CoreAgentMissionPhase.Verify;
 		} else if (this.phase === CoreAgentMissionPhase.Orient && !record.isError) {
 			this.phase = CoreAgentMissionPhase.Act;
 		}
-		const verification = !record.mutating && !record.isError && looksLikeCoreAgentVerification(record.toolName, record.summary, record.hash);
+		const verification = !this._isFileMutation(record) && !record.isError && this._looksLikeVerification(record);
 		const progressed = isNew || (!!record.mutating && !record.isError) || verification;
 		if (progressed) {
 			this.noProgressCount = 0;
@@ -160,34 +158,17 @@ export class CoreAgentMissionController {
 		}
 
 		const unresolved = [...this.evidence.values()].filter(entry => entry.isError);
-		if (unresolved.length && !request.waivedChecks && !this.waivedVerification) {
+		if (unresolved.length && !this.waivedVerification) {
 			return { accepted: false, reason: `Unresolved tool errors remain (${unresolved.length}).` };
 		}
 
-		if (this.changedFiles.length && this.lastVerificationIteration === undefined && !request.waivedChecks && !this.waivedVerification) {
-			return { accepted: false, reason: 'Code was changed but there is no successful post-mutation verification.' };
-		}
-
-		const evidenceIds = request.evidenceToolCallIds ?? [];
-		if (!this.conversational && this.mode === CoreAgentHarnessMode.Agent && evidenceIds.length === 0 && this.changedFiles.length > 0) {
-			return { accepted: false, reason: 'Completion must cite evidence tool-call IDs.' };
-		}
-
-		for (const id of evidenceIds) {
-			const record = this.evidence.get(id);
-			if (!record) {
-				return { accepted: false, reason: `Unknown evidence tool-call ID: ${id}` };
+		if (!this.waivedVerification && this.changedFiles.length && this.mode === CoreAgentHarnessMode.Agent) {
+			const postMutation = this._postMutationEvidence();
+			const hasVerification = postMutation.some(record => this._looksLikeVerification(record));
+			if (!hasVerification) {
+				return { accepted: false, reason: 'Code was changed but there is no successful post-mutation verification.' };
 			}
-			if (record.isError) {
-				return { accepted: false, reason: `Evidence ${id} is an error result.` };
-			}
-			if (this.lastMutationIteration !== undefined && record.iteration < this.lastMutationIteration && looksLikeCoreAgentVerification(record.toolName, record.summary, record.hash)) {
-				return { accepted: false, reason: `Evidence ${id} is stale relative to the last mutation.` };
-			}
-		}
-
-		if (!request.waivedChecks && !this.waivedVerification && this.changedFiles.length && this.mode === CoreAgentHarnessMode.Agent) {
-			const kindDecision = this._evaluateEvidenceKinds(evidenceIds);
+			const kindDecision = this._evaluateEvidenceKinds(postMutation);
 			if (kindDecision) {
 				return kindDecision;
 			}
@@ -210,7 +191,7 @@ export class CoreAgentMissionController {
 				`Objective: ${this.objective}`,
 				`Phase: ${this.phase}. Milestone: ${this.activeMilestone ?? '(none)'}`,
 				this.changedFiles.length ? `Changed files: ${this.changedFiles.join(', ')}` : 'No files changed.',
-				`Call ${CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete} with summary, acceptanceCriteria, and evidenceToolCallIds.`,
+				`Call ${CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete} with a summary when the work is verified. The harness checks recorded evidence.`,
 			].join('\n');
 		}
 		if (kind === 'ask') {
@@ -242,10 +223,26 @@ export class CoreAgentMissionController {
 		].join('\n');
 	}
 
-	private _evaluateEvidenceKinds(evidenceIds: readonly string[]): ICoreAgentCompletionDecision | undefined {
-		const kinds = evidenceIds
-			.map(id => this.evidence.get(id))
-			.filter((record): record is ICoreAgentEvidenceRecord => !!record)
+	private _looksLikeVerification(record: ICoreAgentEvidenceRecord): boolean {
+		return looksLikeCoreAgentVerification(record.toolName, record.summary, record.hash)
+			|| classifyVerificationKind(record.toolName, record.summary) !== 'none';
+	}
+
+	private _isFileMutation(record: ICoreAgentEvidenceRecord): boolean {
+		return record.mutating && !this._looksLikeVerification(record);
+	}
+
+	private _postMutationEvidence(): ICoreAgentEvidenceRecord[] {
+		return [...this.evidence.values()].filter(record =>
+			!record.isError
+			&& !this._isFileMutation(record)
+			&& record.toolName !== CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete
+			&& record.toolName !== CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions
+			&& (this.lastMutationIteration === undefined || record.iteration > this.lastMutationIteration));
+	}
+
+	private _evaluateEvidenceKinds(records: readonly ICoreAgentEvidenceRecord[]): ICoreAgentCompletionDecision | undefined {
+		const kinds = records
 			.map(record => classifyVerificationKind(record.toolName, record.summary))
 			.filter(kind => kind !== 'none');
 		if (isUserFacingRequest(this.objective)) {
@@ -255,7 +252,7 @@ export class CoreAgentMissionController {
 			return undefined;
 		}
 		if (kinds.length === 0 || kinds.every(kind => kind === 'compile')) {
-			return { accepted: false, reason: 'Compile/typecheck is not sufficient completion evidence. Cite tests or runtime checks.' };
+			return { accepted: false, reason: 'Compile/typecheck is not sufficient completion evidence. Record tests or runtime checks.' };
 		}
 		return undefined;
 	}
