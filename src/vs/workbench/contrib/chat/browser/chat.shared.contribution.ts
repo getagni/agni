@@ -356,7 +356,7 @@ configurationRegistry.registerConfiguration({
 				]
 			},
 			default: {
-				'panel': 'always',
+				'panel': 'never',
 			},
 			tags: ['experimental'],
 			experiment: {
@@ -367,7 +367,7 @@ configurationRegistry.registerConfiguration({
 		'chat.implicitContext.suggestedContext': {
 			type: 'boolean',
 			markdownDescription: nls.localize('chat.implicitContext.suggestedContext', "Controls whether the new implicit context flow is shown. In Ask and Edit modes, the context will automatically be included. When using an agent, context will be suggested as an attachment. Selections are always included as context."),
-			default: true,
+			default: false,
 			agentsWindow: { default: false },
 		},
 		'chat.implicitContext.includeActiveEditor': {
