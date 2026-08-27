@@ -59,6 +59,7 @@ export const CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY = 'chat.coreAgent.missionC
 export const CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY = 'chat.coreAgent.parallelScheduler';
 export const CORE_AGENT_COMPACTION_CONFIG_KEY = 'chat.coreAgent.compaction';
 export const CORE_AGENT_SUBAGENTS_CONFIG_KEY = 'chat.coreAgent.subagents';
+export const CORE_AGENT_PROVIDER_ORDER_CONFIG_KEY = 'chat.coreAgent.providerOrder';
 
 /** Maximum grep match lines returned to the model in one tool call. */
 export const CORE_AGENT_GREP_MAX_MATCH_LINES = 100;

@@ -7,9 +7,9 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IRequestService } from '../../../../platform/request/common/request.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { nullExtensionDescription } from '../../../services/extensions/common/extensions.js';
 import {
 	IChatMessage,
 	ILanguageModelChatMetadataAndIdentifier,
@@ -17,8 +17,8 @@ import {
 	ILanguageModelChatRequestOptions,
 	ILanguageModelChatResponse,
 } from '../../chat/common/languageModels.js';
-import { ChatAgentLocation } from '../../chat/common/constants.js';
-import { CORE_AGENT_VENDOR } from '../common/coreAgentConstants.js';
+import { CORE_AGENT_PROVIDER_ORDER_CONFIG_KEY } from '../common/coreAgentConstants.js';
+import { createCoreAgentLanguageModelInfos, resolveCoreAgentRequestProfile, toCoreAgentApiModelId } from '../common/coreAgentProviderProfile.js';
 import {
 	applySseToolCallsFromDataLine,
 	authorizationHeader,
@@ -34,9 +34,8 @@ import {
 	toOpenAiMessages,
 } from './openAiChatCompletions.js';
 import { OpenAiStreamingToolCallAccumulator } from '../common/openAiChatCompletions.js';
-import { resolveCoreAgentProviderProfile } from '../common/coreAgentProviderProfile.js';
 import { summarizeOpenAiMessagesForLog, summarizeOpenAiToolDefinitionsForLog } from '../common/harness/coreAgentHarnessDebug.js';
-import { CORE_AGENT_DEFAULT_MODEL_ID, isCustomLlmDebugEnabled, readCustomLlmEnv, resolveCoreAgentApiModelId } from '../../../services/chat/common/coreAgentMode.js';
+import { isCustomLlmDebugEnabled, readCustomLlmEnv, resolveCoreAgentApiModelId } from '../../../services/chat/common/coreAgentMode.js';
 
 export class CoreAgentLmProvider extends Disposable implements ILanguageModelChatProvider {
 
@@ -66,33 +65,13 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 	constructor(
 		@IRequestService private readonly _requestService: IRequestService,
 		@ILogService private readonly _logService: ILogService,
+		@IConfigurationService private readonly _configurationService: IConfigurationService,
 	) {
 		super();
 	}
 
 	async provideLanguageModelChatInfo(_options: unknown, _token: CancellationToken): Promise<ILanguageModelChatMetadataAndIdentifier[]> {
-		const modelId = CORE_AGENT_DEFAULT_MODEL_ID;
-		const identifier = `${CORE_AGENT_VENDOR}/${modelId}`;
-		return [{
-			identifier,
-			metadata: {
-				extension: nullExtensionDescription.identifier,
-				name: localize('coreAgent.modelName', 'Core Agent Model'),
-				id: modelId,
-				vendor: CORE_AGENT_VENDOR,
-				version: '1.0.0',
-				family: modelId,
-				maxInputTokens: 128_000,
-				maxOutputTokens: 16_384,
-				isDefaultForLocation: { [ChatAgentLocation.Chat]: true },
-				isUserSelectable: true,
-				capabilities: {
-					vision: false,
-					toolCalling: true,
-					agentMode: true,
-				},
-			},
-		}];
+		return createCoreAgentLanguageModelInfos();
 	}
 
 	async sendChatRequest(modelId: string, messages: IChatMessage[], _from: unknown, options: ILanguageModelChatRequestOptions, token: CancellationToken): Promise<ILanguageModelChatResponse> {
@@ -106,8 +85,11 @@ export class CoreAgentLmProvider extends Disposable implements ILanguageModelCha
 			openAiMessages.push({ role: 'user', content: '' });
 		}
 
-		const rawModelId = modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : (modelId || CORE_AGENT_DEFAULT_MODEL_ID);
-		const profile = resolveCoreAgentProviderProfile(rawModelId);
+		const rawModelId = toCoreAgentApiModelId(modelId);
+		const profile = resolveCoreAgentRequestProfile(
+			rawModelId,
+			this._configurationService.getValue(CORE_AGENT_PROVIDER_ORDER_CONFIG_KEY),
+		);
 		const apiModelId = resolveCoreAgentApiModelId(rawModelId, profile.id);
 
 		const requestOptions = getCoreAgentRequestOptions(options);
