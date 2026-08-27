@@ -33,6 +33,34 @@ suite('CoreAgent openAiChatCompletions', () => {
 		assert.strictEqual(extractTextFromChatCompletionJson(body), 'Hello from core agent');
 	});
 
+	test('extractPartsFromChatCompletionJson keeps reasoning_content off the text channel', () => {
+		const body = JSON.stringify({
+			choices: [{
+				message: {
+					content: 'Looking at the harness.',
+					reasoning_content: 'I should inspect coreAgentHarness next.',
+				},
+			}],
+		});
+		const parts = extractPartsFromChatCompletionJson(body);
+		assert.strictEqual(parts.text, 'Looking at the harness.');
+		assert.strictEqual(parts.reasoning, 'I should inspect coreAgentHarness next.');
+	});
+
+	test('extractPartsFromChatCompletionJson reads delta.reasoning and delta.reasoning_content', () => {
+		const reasoningDelta = JSON.stringify({
+			choices: [{ delta: { reasoning_content: 'step one' } }],
+		});
+		assert.strictEqual(extractPartsFromChatCompletionJson(reasoningDelta).reasoning, 'step one');
+		assert.strictEqual(extractPartsFromChatCompletionJson(reasoningDelta).text, '');
+
+		const aliasDelta = JSON.stringify({
+			choices: [{ delta: { reasoning: 'step two', content: null } }],
+		});
+		assert.strictEqual(extractPartsFromChatCompletionJson(aliasDelta).reasoning, 'step two');
+		assert.strictEqual(extractPartsFromChatCompletionJson(aliasDelta).text, '');
+	});
+
 	test('extractPartsFromChatCompletionJson parses tool calls', () => {
 		const body = JSON.stringify({
 			choices: [{

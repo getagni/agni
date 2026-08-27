@@ -46,6 +46,7 @@ import {
 	isBuildFromPlanRequest,
 	resolveCoreAgentHarnessMode,
 } from './coreAgentPromptBuilder.js';
+import { CORE_AGENT_VISIBLE_TOOL_TURN_WORD_CAP, visiblePrefixByWordLimit } from './prompts/sections/outputEfficiency.js';
 import { CoreAgentWorkspaceDiscoveryCache } from './coreAgentWorkspaceDiscoveryCache.js';
 import { matchingWorkspaceSkills } from './coreAgentWorkspaceSkills.js';
 import { formatCoreAgentRequestContextSection, serializeCoreAgentRequestContext } from './coreAgentRequestContext.js';
@@ -249,7 +250,8 @@ export class CoreAgentHarness {
 					token,
 				);
 
-				let markdownAccumulated = '';
+				const thinkingId = `core-agent-thinking-${iteration}`;
+				let thinkingSeen = false;
 				for await (const part of response.stream) {
 					if (token.isCancellationRequested) {
 						break;
@@ -257,19 +259,24 @@ export class CoreAgentHarness {
 					const chunks = Array.isArray(part) ? part : [part];
 					for (const chunk of chunks) {
 						this._collectResponsePart(chunk, toolUses, delta => {
-							markdownAccumulated += delta;
 							responseText += delta;
+						}, thinkingDelta => {
+							thinkingSeen = true;
+							progress([{ kind: 'thinking', value: thinkingDelta, id: thinkingId }]);
 						});
 					}
 				}
 				await response.result;
-
-				if (toolUses.length === 0) {
-					if (markdownAccumulated.trim()) {
-						progress([{ kind: 'markdownContent', content: new MarkdownString(markdownAccumulated) }]);
+				if (thinkingSeen) {
+					progress([{ kind: 'thinking', value: '', id: thinkingId }]);
+				}
+				if (responseText.trim()) {
+					const visible = toolUses.length
+						? visiblePrefixByWordLimit(responseText, CORE_AGENT_VISIBLE_TOOL_TURN_WORD_CAP)
+						: responseText;
+					if (visible.trim()) {
+						progress([{ kind: 'markdownContent', content: new MarkdownString(visible) }]);
 					}
-				} else if (markdownAccumulated.trim()) {
-					progress([{ kind: 'progressMessage', content: new MarkdownString(localize('coreAgent.working', 'Working…')) }]);
 				}
 			} catch (err) {
 				this._logService.error('[CoreAgent] harness iteration failed', err);
@@ -711,9 +718,15 @@ export class CoreAgentHarness {
 		part: IChatResponsePart,
 		toolUses: IChatResponseToolUsePart[],
 		emitTextDelta: (delta: string) => void,
+		emitThinkingDelta: (delta: string) => void,
 	): void {
 		if (part.type === 'text' && part.value) {
 			emitTextDelta(part.value);
+		} else if (part.type === 'thinking') {
+			const value = Array.isArray(part.value) ? part.value.join('') : (part.value ?? '');
+			if (value) {
+				emitThinkingDelta(value);
+			}
 		} else if (part.type === 'tool_use') {
 			toolUses.push(part);
 		}

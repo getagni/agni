@@ -159,6 +159,7 @@ export function createStreamingSseLanguageModelResponse(
 
 	async function* stream(): AsyncGenerator<IChatResponsePart> {
 		let accumulated = '';
+		let accumulatedReasoning = '';
 		let lineRemainder = '';
 		let networkChunkIndex = 0;
 		let sseEventIndex = 0;
@@ -167,6 +168,28 @@ export function createStreamingSseLanguageModelResponse(
 		let lastChunkAt = startedAt;
 		const toolCallAccumulator = new OpenAiStreamingToolCallAccumulator();
 		let emittedToolCallCount = 0;
+
+		const yieldParts = (data: string) => {
+			const yielded: IChatResponsePart[] = [];
+			const parts = extractPartsFromSseDataLine(data);
+			if (parts.reasoning) {
+				const coalesced = coalesceStreamingTextChunk(accumulatedReasoning, parts.reasoning);
+				accumulatedReasoning = coalesced.accumulated;
+				if (coalesced.delta) {
+					yieldIndex++;
+					yielded.push({ type: 'thinking', value: coalesced.delta });
+				}
+			}
+			if (parts.text) {
+				const coalesced = coalesceStreamingTextChunk(accumulated, parts.text);
+				accumulated = coalesced.accumulated;
+				if (coalesced.delta) {
+					yieldIndex++;
+					yielded.push({ type: 'text', value: coalesced.delta });
+				}
+			}
+			return yielded;
+		};
 
 		try {
 			debugLog?.('[CoreAgent][stream] parsing SSE body incrementally');
@@ -199,14 +222,8 @@ export function createStreamingSseLanguageModelResponse(
 						continue;
 					}
 
-					const parts = extractPartsFromSseDataLine(data);
-					if (parts.text) {
-						const coalesced = coalesceStreamingTextChunk(accumulated, parts.text);
-						accumulated = coalesced.accumulated;
-						if (coalesced.delta) {
-							yieldIndex++;
-							yield { type: 'text', value: coalesced.delta };
-						}
+					for (const part of yieldParts(data)) {
+						yield part;
 					}
 
 					processSseDataLine(data, toolCallAccumulator, debugLog, sseEventIndex);
@@ -218,12 +235,8 @@ export function createStreamingSseLanguageModelResponse(
 				if (trimmed.startsWith('data:')) {
 					const data = trimmed.slice('data:'.length).trim();
 					if (data !== '[DONE]') {
-						const parts = extractPartsFromSseDataLine(data);
-						if (parts.text) {
-							const coalesced = coalesceStreamingTextChunk(accumulated, parts.text);
-							if (coalesced.delta) {
-								yield { type: 'text', value: coalesced.delta };
-							}
+						for (const part of yieldParts(data)) {
+							yield part;
 						}
 						processSseDataLine(data, toolCallAccumulator, debugLog, sseEventIndex);
 					}
@@ -267,6 +280,9 @@ export async function readRequestBodyAsText(context: IRequestContext, token: Can
 export function createLanguageModelResponseFromCompletion(body: string): ILanguageModelChatResponse {
 	const parts = extractPartsFromChatCompletionJson(body);
 	async function* stream(): AsyncGenerator<IChatResponsePart> {
+		if (parts.reasoning) {
+			yield { type: 'thinking', value: parts.reasoning };
+		}
 		if (parts.text) {
 			yield { type: 'text', value: parts.text };
 		}

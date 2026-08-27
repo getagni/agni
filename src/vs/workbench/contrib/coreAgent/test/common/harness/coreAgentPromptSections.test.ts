@@ -14,6 +14,7 @@ import { buildUserFacingChangesSection } from '../../../common/harness/prompts/s
 import { buildWorkspaceInstructionsSection } from '../../../common/harness/prompts/sections/workspaceInstructions.js';
 import { buildWorkspaceSkillsSection } from '../../../common/harness/prompts/sections/workspaceSkills.js';
 import { buildMissionSection } from '../../../common/harness/prompts/sections/mission.js';
+import { buildOutputEfficiencySection, visiblePrefixByWordLimit } from '../../../common/harness/prompts/sections/outputEfficiency.js';
 import { CoreAgentHarnessMode } from '../../../common/harness/coreAgentHarnessTypes.js';
 
 suite('CoreAgent prompt sections', () => {
@@ -115,6 +116,21 @@ suite('CoreAgent prompt sections', () => {
 		assert.match(section, /reload|restart/i);
 		assert.match(section, /cannot run/i);
 		assert.doesNotMatch(section, /chat-session-tabs|chat-composite-bar|playwright|\.agents\/|Code OSS/i);
+	});
+
+	test('output efficiency asks for short visible status instead of hiding narration', () => {
+		const section = buildOutputEfficiencySection({ maxWordsBetweenTools: 50 });
+		assert.match(section, /short user-visible status/i);
+		assert.match(section, /50 words/);
+		assert.doesNotMatch(section, /UI shows tool progress separately/);
+		assert.doesNotMatch(section, /Do not narrate intermediate reasoning on tool turns/);
+	});
+
+	test('visiblePrefixByWordLimit keeps punctuation attached to the last kept word', () => {
+		assert.strictEqual(visiblePrefixByWordLimit('one two three', 2), 'one two');
+		assert.strictEqual(visiblePrefixByWordLimit('one two three four five', 3), 'one two three');
+		assert.strictEqual(visiblePrefixByWordLimit('  alpha beta gamma', 2), '  alpha beta');
+		assert.strictEqual(visiblePrefixByWordLimit('one two three', 10), 'one two three');
 	});
 
 	test('mission section is generic, ranks verification, and does not name this product\'s UI surfaces', () => {

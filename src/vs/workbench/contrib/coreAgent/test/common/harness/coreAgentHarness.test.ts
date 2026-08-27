@@ -151,6 +151,173 @@ suite('CoreAgentHarness', () => {
 		assert.strictEqual(callCount, 2);
 	});
 
+	test('run shows tool-turn text as markdown instead of Working…', async () => {
+		const toolsService = testDisposables.add(new HarnessToolsService());
+		toolsService.registerTool(CoreAgentReadFileToolData, {
+			invoke: async () => ({ content: [{ kind: 'text', value: 'file data' }] }),
+		} as IToolImpl);
+
+		let callCount = 0;
+		/* eslint-disable local/code-no-any-casts */
+		const harness = new CoreAgentHarness(
+			{
+				sendChatRequest: async () => {
+					callCount++;
+					if (callCount === 1) {
+						return createMockResponse([
+							{ type: 'text', value: 'Inspecting the harness next.' },
+							{ type: 'tool_use', name: 'read_file', toolCallId: 'call_1', parameters: { filePath: 'a.ts' } },
+						]);
+					}
+					return createMockResponse([{ type: 'text', value: 'Finished.' }]);
+				},
+				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
+			} as any,
+			toolsService,
+			{
+				getSession: () => ({
+					getRequests: () => [{ id: 'req-1', modeInfo: { kind: ChatModeKind.Agent } }],
+				}),
+			} as any,
+			{ getWorkspace: () => ({ folders: [] }) } as any,
+			missingAgentsMdFileService(),
+			{ error: () => { }, warn: () => { } } as any,
+			{ getValue: () => undefined } as any,
+		);
+		/* eslint-enable local/code-no-any-casts */
+
+		const progress: unknown[] = [];
+		await harness.run({
+			sessionResource: URI.parse('chat:/session'),
+			requestId: 'req-1',
+			agentId: 'core-agent.hello',
+			message: 'read a.ts',
+			variables: { variables: [] },
+			/* eslint-disable-next-line local/code-no-any-casts */
+			location: 0 as any,
+		}, parts => { progress.push(...parts); }, [], CancellationToken.None, { maxIterations: 2 });
+
+		const markdown = progress
+			.filter(part => (part as { kind?: string }).kind === 'markdownContent')
+			.map(part => (part as { content?: { value?: string } }).content?.value ?? '')
+			.join('');
+		assert.match(markdown, /Inspecting the harness next/);
+		assert.ok(!progress.some(part => {
+			const p = part as { kind?: string; content?: { value?: string } };
+			return p.kind === 'progressMessage' && /Working/.test(p.content?.value ?? '');
+		}));
+	});
+
+	test('run forwards native thinking parts to chat progress', async () => {
+		const toolsService = testDisposables.add(new HarnessToolsService());
+		toolsService.registerTool(CoreAgentReadFileToolData, {
+			invoke: async () => ({ content: [{ kind: 'text', value: 'file data' }] }),
+		} as IToolImpl);
+
+		let callCount = 0;
+		/* eslint-disable local/code-no-any-casts */
+		const harness = new CoreAgentHarness(
+			{
+				sendChatRequest: async () => {
+					callCount++;
+					if (callCount === 1) {
+						return createMockResponse([
+							{ type: 'thinking', value: 'Need the file contents.' },
+							{ type: 'text', value: 'Reading a.ts.' },
+							{ type: 'tool_use', name: 'read_file', toolCallId: 'call_1', parameters: { filePath: 'a.ts' } },
+						]);
+					}
+					return createMockResponse([{ type: 'text', value: 'Done.' }]);
+				},
+				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
+			} as any,
+			toolsService,
+			{
+				getSession: () => ({
+					getRequests: () => [{ id: 'req-1', modeInfo: { kind: ChatModeKind.Agent } }],
+				}),
+			} as any,
+			{ getWorkspace: () => ({ folders: [] }) } as any,
+			missingAgentsMdFileService(),
+			{ error: () => { }, warn: () => { } } as any,
+			{ getValue: () => undefined } as any,
+		);
+		/* eslint-enable local/code-no-any-casts */
+
+		const progress: unknown[] = [];
+		await harness.run({
+			sessionResource: URI.parse('chat:/session'),
+			requestId: 'req-1',
+			agentId: 'core-agent.hello',
+			message: 'read a.ts',
+			variables: { variables: [] },
+			/* eslint-disable-next-line local/code-no-any-casts */
+			location: 0 as any,
+		}, parts => { progress.push(...parts); }, [], CancellationToken.None, { maxIterations: 2 });
+
+		const thinking = progress.filter(part => (part as { kind?: string }).kind === 'thinking') as { value?: string | string[]; id?: string }[];
+		assert.ok(thinking.some(part => part.value === 'Need the file contents.'));
+		assert.ok(thinking[0]?.id);
+		assert.ok(thinking.some(part => part.value === ''));
+		assert.match(progress.filter(part => (part as { kind?: string }).kind === 'markdownContent').map(part => (part as { content?: { value?: string } }).content?.value ?? '').join(''), /Reading a\.ts/);
+	});
+
+	test('run caps visible tool-turn markdown at 80 words', async () => {
+		const toolsService = testDisposables.add(new HarnessToolsService());
+		toolsService.registerTool(CoreAgentReadFileToolData, {
+			invoke: async () => ({ content: [{ kind: 'text', value: 'file data' }] }),
+		} as IToolImpl);
+
+		const longStatus = Array.from({ length: 100 }, (_, i) => `word${i}`).join(' ');
+		let callCount = 0;
+		/* eslint-disable local/code-no-any-casts */
+		const harness = new CoreAgentHarness(
+			{
+				sendChatRequest: async () => {
+					callCount++;
+					if (callCount === 1) {
+						return createMockResponse([
+							{ type: 'text', value: longStatus },
+							{ type: 'tool_use', name: 'read_file', toolCallId: 'call_1', parameters: { filePath: 'a.ts' } },
+						]);
+					}
+					return createMockResponse([{ type: 'text', value: 'Done.' }]);
+				},
+				lookupLanguageModel: () => ({ capabilities: { toolCalling: true } }) as ILanguageModelChatMetadata,
+			} as any,
+			toolsService,
+			{
+				getSession: () => ({
+					getRequests: () => [{ id: 'req-1', modeInfo: { kind: ChatModeKind.Agent } }],
+				}),
+			} as any,
+			{ getWorkspace: () => ({ folders: [] }) } as any,
+			missingAgentsMdFileService(),
+			{ error: () => { }, warn: () => { } } as any,
+			{ getValue: () => undefined } as any,
+		);
+		/* eslint-enable local/code-no-any-casts */
+
+		const progress: unknown[] = [];
+		await harness.run({
+			sessionResource: URI.parse('chat:/session'),
+			requestId: 'req-1',
+			agentId: 'core-agent.hello',
+			message: 'read a.ts',
+			variables: { variables: [] },
+			/* eslint-disable-next-line local/code-no-any-casts */
+			location: 0 as any,
+		}, parts => { progress.push(...parts); }, [], CancellationToken.None, { maxIterations: 2 });
+
+		const visible = progress
+			.filter(part => (part as { kind?: string }).kind === 'markdownContent')
+			.map(part => (part as { content?: { value?: string } }).content?.value ?? '')
+			.join('');
+		assert.ok(visible.includes('word0'));
+		assert.ok(!visible.includes('word99'));
+		assert.ok((visible.match(/\bword\d+\b/g) ?? []).length <= 80);
+	});
+
 	test('run stops after repeated identical tool failures', async () => {
 		const toolsService = testDisposables.add(new GrepHarnessToolsService());
 

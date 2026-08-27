@@ -147,6 +147,34 @@ suite('openAiChatCompletions', () => {
 		assert.deepStrictEqual(JSON.parse(calls[0]!.function.arguments), { query: 'hiking' });
 	});
 
+	test('createStreamingSseLanguageModelResponse yields thinking deltas from reasoning_content', async () => {
+		const sse = [
+			'data: {"choices":[{"delta":{"reasoning_content":"Let "}}]}\n\n',
+			'data: {"choices":[{"delta":{"reasoning_content":"Let me look."}}]}\n\n',
+			'data: {"choices":[{"delta":{"content":"Reading the file."}}]}\n\n',
+			'data: [DONE]\n',
+		];
+		const token = new CancellationTokenSource().token;
+		const response = createStreamingSseLanguageModelResponse(createReadableStream(sse), token);
+
+		const thinking: string[] = [];
+		const text: string[] = [];
+		for await (const part of response.stream) {
+			const chunks = Array.isArray(part) ? part : [part];
+			for (const chunk of chunks) {
+				if (chunk.type === 'thinking') {
+					thinking.push(typeof chunk.value === 'string' ? chunk.value : chunk.value.join(''));
+				} else if (chunk.type === 'text') {
+					text.push(chunk.value);
+				}
+			}
+		}
+		await response.result;
+
+		assert.deepStrictEqual(thinking, ['Let ', 'me look.']);
+		assert.deepStrictEqual(text, ['Reading the file.']);
+	});
+
 	test('createStreamingSseLanguageModelResponse yields tool_use with streamed args', async () => {
 		const sse = [
 			'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"grep_search","arguments":""}}]}}]}\n\n',

@@ -51,6 +51,7 @@ export interface ICoreAgentLanguageModelRequestOptions {
 
 export interface OpenAiChatCompletionParts {
 	text: string;
+	reasoning: string;
 	toolCalls: OpenAiToolCall[];
 }
 
@@ -146,18 +147,18 @@ export function extractPartsFromChatCompletionJson(body: string): OpenAiChatComp
 	try {
 		parsed = JSON.parse(body);
 	} catch {
-		return { text: '', toolCalls: [] };
+		return { text: '', reasoning: '', toolCalls: [] };
 	}
 	if (!parsed || typeof parsed !== 'object') {
-		return { text: '', toolCalls: [] };
+		return { text: '', reasoning: '', toolCalls: [] };
 	}
 	const choices = (parsed as { choices?: unknown }).choices;
 	if (!Array.isArray(choices) || choices.length === 0) {
-		return { text: '', toolCalls: [] };
+		return { text: '', reasoning: '', toolCalls: [] };
 	}
 	const first = choices[0];
 	if (!first || typeof first !== 'object') {
-		return { text: '', toolCalls: [] };
+		return { text: '', reasoning: '', toolCalls: [] };
 	}
 
 	const message = (first as { message?: unknown }).message;
@@ -165,7 +166,8 @@ export function extractPartsFromChatCompletionJson(body: string): OpenAiChatComp
 		const content = (message as { content?: unknown }).content;
 		const toolCallsRaw = (message as { tool_calls?: unknown }).tool_calls;
 		return {
-			text: typeof content === 'string' ? content : extractReasoningContent(message),
+			text: typeof content === 'string' ? content : '',
+			reasoning: extractReasoningContent(message),
 			toolCalls: parseToolCalls(toolCallsRaw),
 		};
 	}
@@ -176,15 +178,20 @@ export function extractPartsFromChatCompletionJson(body: string): OpenAiChatComp
 		const toolCallsRaw = (delta as { tool_calls?: unknown }).tool_calls;
 		return {
 			text: typeof content === 'string' ? content : '',
+			reasoning: extractReasoningContent(delta),
 			toolCalls: parseToolCalls(toolCallsRaw),
 		};
 	}
 
-	return { text: '', toolCalls: [] };
+	return { text: '', reasoning: '', toolCalls: [] };
 }
 
-function extractReasoningContent(message: object): string {
-	const reasoning = (message as { reasoning_content?: unknown }).reasoning_content;
+function extractReasoningContent(source: object): string {
+	const reasoningContent = (source as { reasoning_content?: unknown }).reasoning_content;
+	if (typeof reasoningContent === 'string') {
+		return reasoningContent;
+	}
+	const reasoning = (source as { reasoning?: unknown }).reasoning;
 	return typeof reasoning === 'string' ? reasoning : '';
 }
 
@@ -201,7 +208,7 @@ export function extractTextFromSseDataLine(data: string): string {
 
 export function extractPartsFromSseDataLine(data: string): OpenAiChatCompletionParts {
 	if (data === '[DONE]') {
-		return { text: '', toolCalls: [] };
+		return { text: '', reasoning: '', toolCalls: [] };
 	}
 	return extractPartsFromChatCompletionJson(data);
 }
