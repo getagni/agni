@@ -89,6 +89,25 @@ suite('CoreAgent providerProfile', () => {
 		assert.strictEqual(resolveCoreAgentProviderProfile('z-ai/glm-5.2').extraRequestFields?.provider, undefined);
 	});
 
+	test('GLM profile requests OpenRouter reasoning effort high', () => {
+		assert.deepStrictEqual(resolveCoreAgentProviderProfile('z-ai/glm-5.2').extraRequestFields?.reasoning, { effort: 'high' });
+	});
+
+	test('buildChatCompletionsRequestBody enables OpenRouter reasoning high for GLM and keeps provider order', () => {
+		const profile = resolveCoreAgentRequestProfile('z-ai/glm-5.2', CORE_AGENT_DEFAULT_PROVIDER_ORDER);
+		const body = JSON.parse(buildChatCompletionsRequestBody('z-ai/glm-5.2', [{ role: 'user', content: 'hi' }], true, undefined, profile));
+		assert.deepStrictEqual({ reasoning: body.reasoning, provider: body.provider }, {
+			reasoning: { effort: 'high' },
+			provider: { order: ['deepinfra', 'coreweave'] },
+		});
+	});
+
+	test('buildChatCompletionsRequestBody omits reasoning for non-GLM models', () => {
+		const opus = JSON.parse(buildChatCompletionsRequestBody('anthropic/claude-opus-4.8', [{ role: 'user', content: 'hi' }], true, undefined, resolveCoreAgentRequestProfile('anthropic/claude-opus-4.8', CORE_AGENT_DEFAULT_PROVIDER_ORDER)));
+		const gpt = JSON.parse(buildChatCompletionsRequestBody('openai/gpt-5.6-sol', [{ role: 'user', content: 'hi' }], true, undefined, resolveCoreAgentRequestProfile('openai/gpt-5.6-sol', CORE_AGENT_DEFAULT_PROVIDER_ORDER)));
+		assert.deepStrictEqual({ opus: opus.reasoning, gpt: gpt.reasoning }, { opus: undefined, gpt: undefined });
+	});
+
 	test('resolveCoreAgentApiModelId does not append :floor for OpenRouter GLM models', () => {
 		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-5.2', 'openrouter-glm'), 'z-ai/glm-5.2');
 		assert.strictEqual(resolveCoreAgentApiModelId('z-ai/glm-5.2:floor', 'openrouter-glm'), 'z-ai/glm-5.2');

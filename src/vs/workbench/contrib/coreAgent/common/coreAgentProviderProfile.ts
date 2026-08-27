@@ -27,6 +27,9 @@ const OPENROUTER_GLM_PROFILE: ICoreAgentProviderProfile = {
 	// Discovery is serial unless the model may emit multiple read/search calls in one turn.
 	parallelToolCalls: true,
 	maxParallelToolCalls: 8,
+	extraRequestFields: {
+		reasoning: { effort: 'high' },
+	},
 };
 
 const OPENAI_DEFAULT_PROFILE: ICoreAgentProviderProfile = {
