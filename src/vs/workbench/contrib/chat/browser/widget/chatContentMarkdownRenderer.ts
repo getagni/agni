@@ -45,12 +45,14 @@ const literalSingleTildeExtension: MarkedExtension = {
  * `src/vs/foo.ts:42`, `src/vs/foo.ts:42:10`, or `./relative/file.ts`.
  *
  * The pattern requires a `.` + extension so plain words (`foo`, `see`) are
- * never treated as files. The lookbehind `(?<![/:@\w.])` keeps the match from
+ * never treated as files. Dotted prose abbreviations with single-character
+ * segments (`e.g`, `i.e`) are excluded while one-character file extensions
+ * (`main.c`) remain valid. The lookbehind `(?<![/:@\w.])` keeps the match from
  * landing inside a URL (`https://example.com/file.ts`) or gluing onto a
  * preceding word/extension, and the prefix group only accepts `./` / `../`
  * (not a bare `/` that is really part of `//` in a URL). Path characters are
  * limited to `[\w@\-./]` so the pattern naturally refuses to start inside code
- * spans (backticks) or markdown links (`[]()`) — those characters are not path
+ * spans (backticks) or markdown links (`[]()`) - those characters are not path
  * chars, so the match never lands at index 0 there and marked's own tokenizers
  * handle them instead.
  *
@@ -58,7 +60,7 @@ const literalSingleTildeExtension: MarkedExtension = {
  * optional `:line[:col]` suffix. The lookahead lets a single trailing
  * punctuation mark sit after the path without being swallowed.
  */
-const filePathPattern = /(?<![/:@\w.])(\.?\.?\/)?([\w@\-./]+?\.[\w]+(?::\d+(?::\d+)?)?)(?=[.,;:!?)\]]?(?:\s|$))/;
+const filePathPattern = /(?<![/:@\w.])(?!\w\.\w(?=[.,;:!?)\]]?(?:\s|$)))(\.?\.?\/)?([\w@\-./]+?\.[\w]+(?::\d+(?::\d+)?)?)(?=[.,;:!?)\]]?(?:\s|$))/;
 
 function matchFilePath(src: string): RegExpExecArray | null {
 	// Only consider matches that start at the beginning of `src`: marked tries

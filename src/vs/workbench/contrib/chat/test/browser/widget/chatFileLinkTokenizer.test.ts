@@ -51,6 +51,14 @@ suite('ChatFileLinkTokenizer', () => {
 		assert.deepStrictEqual(links('This is just a sentence about foo and bar.'), []);
 	});
 
+	test('does not link dotted prose abbreviations', () => {
+		assert.deepStrictEqual(links('Use a supported format, e.g. JSON, i.e. an object.'), []);
+	});
+
+	test('links a file with a one-character extension', () => {
+		assert.deepStrictEqual(links('Edit main.c to fix it.'), ['chat-file-link:///main.c']);
+	});
+
 	test('does not link content inside a code span', () => {
 		assert.deepStrictEqual(links('Use `src/vs/foo.ts` carefully.'), []);
 	});
