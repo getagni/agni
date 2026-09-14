@@ -105,6 +105,8 @@ import { SANDBOX_HELPER_CHANNEL_NAME, SandboxHelperChannel } from '../../platfor
 import { SandboxHelperService } from '../../platform/sandbox/node/sandboxHelper.js';
 import { CORE_AGENT_RUN_SHELL_CHANNEL_NAME, CoreAgentRunShellChannel } from '../../platform/coreAgent/common/coreAgentRunShellIpc.js';
 import { CoreAgentRunShellExecutor } from '../../platform/coreAgent/node/coreAgentRunShellExecutor.js';
+import { CORE_AGENT_AGENTO11Y_CHANNEL_NAME, CoreAgentAgento11yChannel } from '../../platform/coreAgent/common/coreAgentAgento11yIpc.js';
+import { CoreAgentAgento11yHttpExecutor } from '../../platform/coreAgent/node/coreAgentAgento11yHttp.js';
 
 const eventPrefix = 'monacoworkbench';
 
@@ -328,6 +330,7 @@ export async function setupServerServices(connectionToken: ServerConnectionToken
 
 		socketServer.registerChannel(SANDBOX_HELPER_CHANNEL_NAME, new SandboxHelperChannel(new SandboxHelperService()));
 		socketServer.registerChannel(CORE_AGENT_RUN_SHELL_CHANNEL_NAME, new CoreAgentRunShellChannel(new CoreAgentRunShellExecutor()));
+		socketServer.registerChannel(CORE_AGENT_AGENTO11Y_CHANNEL_NAME, new CoreAgentAgento11yChannel(new CoreAgentAgento11yHttpExecutor()));
 
 		socketServer.registerChannel(REMOTE_TERMINAL_CHANNEL_NAME, new RemoteTerminalChannel(environmentService, logService, ptyHostService, productService, extensionManagementService, configurationService));
 

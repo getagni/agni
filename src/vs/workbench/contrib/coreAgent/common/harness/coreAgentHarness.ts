@@ -10,8 +10,8 @@ import { localize } from '../../../../../nls.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
-import { nullExtensionDescription } from '../../../../services/extensions/common/extensions.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { nullExtensionDescription } from '../../../../services/extensions/common/extensions.js';
 import { ChatMessageRole, IChatMessage, IChatResponsePart, IChatResponseToolUsePart, ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import { IChatProgress, IChatService } from '../../../chat/common/chatService/chatService.js';
 import { IChatAgentHistoryEntry, IChatAgentRequest, IChatAgentResult } from '../../../chat/common/participants/chatAgents.js';
@@ -69,6 +69,7 @@ import { CoreAgentMissionController, evidenceHash } from './coreAgentMissionCont
 import { classifyCoreAgentTool, CoreAgentToolKind, executeCoreAgentToolBatch, ICoreAgentScheduledToolCall } from './coreAgentToolScheduler.js';
 import { compactCoreAgentMessages, estimateCoreAgentTokens, maybeStoreOversizedOutput, CoreAgentArtifactStore } from './coreAgentContextManager.js';
 import { filterBlockedToolUses, shouldBlockMutationsForAmbiguity } from './coreAgentAmbiguityGuard.js';
+import { createCoreAgentAgento11ySession } from './coreAgentAgento11y.js';
 
 export interface ICoreAgentHarnessResult extends IChatAgentResult {
 	structuredOutcome?: ICoreAgentHarnessStructuredOutcome;
@@ -191,118 +192,223 @@ export class CoreAgentHarness {
 			this._logService.info(`[CoreAgent][harness] system prompt:\n${systemPrompt}`);
 		}
 
-		for (let iteration = 0; ; iteration++) {
-			if (maxIterations !== undefined && iteration >= maxIterations) {
-				this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(collector.trace)}`);
-				progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
-				return finish(CoreAgentHarnessStopReason.MaxIterations);
-			}
-			if (token.isCancellationRequested) {
-				mission.complete(CoreAgentMissionTerminalState.Cancelled);
-				return finish(CoreAgentHarnessStopReason.Cancelled, {}, mission.terminal);
-			}
-
-			windowTurn++;
-			const windowAsk = missionEnabled && mode === CoreAgentHarnessMode.Agent && windowTurn === turnWindow;
-			const askThisTurn = missionEnabled && (forceAskNext || windowAsk);
-			if (askThisTurn) {
-				pendingAskKind = windowAsk ? 'window' : 'stall';
-				forceAskNext = false;
-			}
-
-			if (compactionEnabled) {
-				const compacted = await compactCoreAgentMessages(messages, mission, async text => this._countTokens(modelId, text, token), options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS);
-				if (compacted.compacted) {
-					messages.length = 0;
-					messages.push(...compacted.messages);
+		const obs = await createCoreAgentAgento11ySession(request);
+		let previousGenerationId: string | undefined;
+		const obsTags = {
+			surface: request.workingDirectory ? 'agents' : 'chat',
+			mode,
+		};
+		try {
+			for (let iteration = 0; ; iteration++) {
+				if (maxIterations !== undefined && iteration >= maxIterations) {
+					this._logService.warn(`[CoreAgent][harness] max iterations (${maxIterations}) reached. Trace:\n${formatHarnessIterationTrace(collector.trace)}`);
+					progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.maxIterations', 'Stopped after reaching the maximum number of tool iterations.')) }]);
+					return finish(CoreAgentHarnessStopReason.MaxIterations);
 				}
-			}
+				if (token.isCancellationRequested) {
+					mission.complete(CoreAgentMissionTerminalState.Cancelled);
+					return finish(CoreAgentHarnessStopReason.Cancelled, {}, mission.terminal);
+				}
 
-			const checkpoint = mission.consumePendingCheckpoint();
-			if (askThisTurn) {
-				messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('ask') }] });
-			} else if (checkpoint) {
-				messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: checkpoint }] });
-				stallDetector.noteThinkSent();
-			}
+				windowTurn++;
+				const windowAsk = missionEnabled && mode === CoreAgentHarnessMode.Agent && windowTurn === turnWindow;
+				const askThisTurn = missionEnabled && (forceAskNext || windowAsk);
+				if (askThisTurn) {
+					pendingAskKind = windowAsk ? 'window' : 'stall';
+					forceAskNext = false;
+				}
 
-			const lmOptions: ICoreAgentLanguageModelRequestOptions = openAiTools.length
-				? { tools: openAiTools, toolChoice: askThisTurn ? { type: 'function', function: { name: CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions } } : 'auto' }
-				: {};
+				if (compactionEnabled) {
+					const compacted = await compactCoreAgentMessages(messages, mission, async text => this._countTokens(modelId, text, token), options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS);
+					if (compacted.compacted) {
+						messages.length = 0;
+						messages.push(...compacted.messages);
+					}
+				}
 
-			if (debug) {
-				const openAiMessages = toOpenAiMessages(messages);
-				this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} request messages (tail):\n${summarizeOpenAiMessagesForLog(openAiMessages)}`);
-			}
+				const checkpoint = mission.consumePendingCheckpoint();
+				if (askThisTurn) {
+					messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('ask') }] });
+				} else if (checkpoint) {
+					messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: checkpoint }] });
+					stallDetector.noteThinkSent();
+				}
 
-			collector.setApproximateContextTokens(estimateCoreAgentTokens(messages.map(message => JSON.stringify(message)).join('\n')));
+				const lmOptions: ICoreAgentLanguageModelRequestOptions = openAiTools.length
+					? { tools: openAiTools, toolChoice: askThisTurn ? { type: 'function', function: { name: CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions } } : 'auto' }
+					: {};
 
-			let responseText = '';
-			const toolUses: IChatResponseToolUsePart[] = [];
-			const isExplanationTurn = explanationTurnPending;
+				if (debug) {
+					const openAiMessages = toOpenAiMessages(messages);
+					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} request messages (tail):\n${summarizeOpenAiMessagesForLog(openAiMessages)}`);
+				}
 
-			try {
-				const response = await this._languageModelsService.sendChatRequest(
-					modelId,
-					nullExtensionDescription.identifier,
+				collector.setApproximateContextTokens(estimateCoreAgentTokens(messages.map(message => JSON.stringify(message)).join('\n')));
+
+				let responseText = '';
+				const toolUses: IChatResponseToolUsePart[] = [];
+				const isExplanationTurn = explanationTurnPending;
+				const generation = obs?.startGeneration({
+					modelName: modelId,
 					messages,
-					lmOptions,
-					token,
-				);
+					systemPrompt,
+					parentGenerationIds: previousGenerationId ? [previousGenerationId] : undefined,
+					conversationTitle: userText.slice(0, 80),
+					tags: obsTags,
+				});
 
-				const thinkingId = `core-agent-thinking-${iteration}`;
-				let thinkingSeen = false;
-				for await (const part of response.stream) {
-					if (token.isCancellationRequested) {
-						break;
-					}
-					const chunks = Array.isArray(part) ? part : [part];
-					for (const chunk of chunks) {
-						this._collectResponsePart(chunk, toolUses, delta => {
-							responseText += delta;
-						}, thinkingDelta => {
-							thinkingSeen = true;
-							progress([{ kind: 'thinking', value: thinkingDelta, id: thinkingId }]);
-						});
-					}
-				}
-				await response.result;
-				if (thinkingSeen) {
-					progress([{ kind: 'thinking', value: '', id: thinkingId }]);
-				}
-				if (responseText.trim()) {
-					const visible = toolUses.length
-						? visiblePrefixByWordLimit(responseText, CORE_AGENT_VISIBLE_TOOL_TURN_WORD_CAP)
-						: responseText;
-					if (visible.trim()) {
-						progress([{ kind: 'markdownContent', content: new MarkdownString(visible) }]);
-					}
-				}
-			} catch (err) {
-				this._logService.error('[CoreAgent] harness iteration failed', err);
-				const message = err instanceof Error ? err.message : String(err);
-				progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.error', 'Core Agent error: {0}', message)) }]);
-				collector.addError({ message });
-				return finish(CoreAgentHarnessStopReason.Error, { errorDetails: { message } }, CoreAgentMissionTerminalState.Failed);
-			}
+				try {
+					const response = await this._languageModelsService.sendChatRequest(
+						modelId,
+						nullExtensionDescription.identifier,
+						messages,
+						lmOptions,
+						token,
+					);
 
-			if (token.isCancellationRequested) {
-				mission.complete(CoreAgentMissionTerminalState.Cancelled);
-				return finish(CoreAgentHarnessStopReason.Cancelled, {}, mission.terminal);
-			}
+					const thinkingId = `core-agent-thinking-${iteration}`;
+					let thinkingSeen = false;
+					for await (const part of response.stream) {
+						if (token.isCancellationRequested) {
+							break;
+						}
+						const chunks = Array.isArray(part) ? part : [part];
+						for (const chunk of chunks) {
+							this._collectResponsePart(chunk, toolUses, delta => {
+								generation?.noteFirstToken();
+								responseText += delta;
+							}, thinkingDelta => {
+								generation?.noteFirstToken();
+								thinkingSeen = true;
+								progress([{ kind: 'thinking', value: thinkingDelta, id: thinkingId }]);
+							});
+						}
+					}
+					await response.result;
+					if (thinkingSeen) {
+						progress([{ kind: 'thinking', value: '', id: thinkingId }]);
+					}
+					if (responseText.trim()) {
+						const visible = toolUses.length
+							? visiblePrefixByWordLimit(responseText, CORE_AGENT_VISIBLE_TOOL_TURN_WORD_CAP)
+							: responseText;
+						if (visible.trim()) {
+							progress([{ kind: 'markdownContent', content: new MarkdownString(visible) }]);
+						}
+					}
+					generation?.complete({
+						responseText,
+						toolUses,
+						stopReason: token.isCancellationRequested ? 'cancelled' : (toolUses.length ? 'tool_calls' : 'stop'),
+					});
+				} catch (err) {
+					generation?.complete({
+						responseText,
+						toolUses,
+						stopReason: 'error',
+						error: err,
+					});
+					this._logService.error('[CoreAgent] harness iteration failed', err);
+					const message = err instanceof Error ? err.message : String(err);
+					progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.error', 'Core Agent error: {0}', message)) }]);
+					collector.addError({ message });
+					return finish(CoreAgentHarnessStopReason.Error, { errorDetails: { message } }, CoreAgentMissionTerminalState.Failed);
+				}
+				previousGenerationId = generation?.id;
+				obs?.endIteration({
+					stepName: 'iteration',
+					generationId: generation?.id,
+					toolNames: toolUses.map(toolUse => toolUse.name),
+				});
 
-			if (toolUses.length === 0) {
-				collector.addIteration({
+				if (token.isCancellationRequested) {
+					mission.complete(CoreAgentMissionTerminalState.Cancelled);
+					return finish(CoreAgentHarnessStopReason.Cancelled, {}, mission.terminal);
+				}
+
+				if (toolUses.length === 0) {
+					collector.addIteration({
+						iteration,
+						responseTextPreview: responseText,
+						toolCalls: [],
+						toolResults: [],
+					});
+					if (debug) {
+						this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} complete — no tool calls${askThisTurn ? ' (forced ask)' : ', stopping'}`);
+					}
+					if (askThisTurn) {
+						messages.push(assistantMessageFromResponse(responseText, []));
+						const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
+						if (decision === 'stop' || decision === 'unavailable') {
+							return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
+								? localize('coreAgent.needDecision', 'I need a decision to continue.')
+								: undefined);
+						}
+						stallDetector.resetEpisode();
+						windowTurn = 0;
+						pendingAskKind = undefined;
+						continue;
+					}
+					if (isExplanationTurn) {
+						return finish(CoreAgentHarnessStopReason.CircuitBreaker, {}, CoreAgentMissionTerminalState.Failed);
+					}
+					if (!responseText.trim()) {
+						progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.emptyResponse', 'The model returned an empty response.')) }]);
+						return finish(CoreAgentHarnessStopReason.EmptyOutput);
+					}
+					if (missionEnabled && mode === CoreAgentHarnessMode.Agent && !mission.conversational) {
+						const decision = mission.evaluateCompletion({ summary: responseText.trim() });
+						if (decision.accepted) {
+							return finish(CoreAgentHarnessStopReason.CompletedVerified, {}, CoreAgentMissionTerminalState.CompletedVerified);
+						}
+					}
+					if (missionEnabled && mission.changedFiles.length > 0 && !mission.conversational && !completionReminderSent && (maxIterations === undefined || iteration + 1 < maxIterations)) {
+						messages.push(assistantMessageFromResponse(responseText, []));
+						messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('completion') }] });
+						completionReminderSent = true;
+						continue;
+					}
+					return finish(CoreAgentHarnessStopReason.Completed);
+				}
+
+				const normalizedToolUses = ensureToolCallIds(toolUses);
+				const toolResultsLog: ICoreAgentHarnessIterationLog['toolResults'][number][] = [];
+				const iterationLog: ICoreAgentHarnessIterationLog = {
 					iteration,
 					responseTextPreview: responseText,
-					toolCalls: [],
-					toolResults: [],
-				});
+					toolCalls: normalizedToolUses.map(toolUse => ({
+						name: toolUse.name,
+						toolCallId: toolUse.toolCallId,
+						parameters: normalizeToolParameters(toolUse.parameters),
+					})),
+					toolResults: toolResultsLog,
+				};
+
 				if (debug) {
-					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} complete — no tool calls${askThisTurn ? ' (forced ask)' : ', stopping'}`);
+					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} model tool calls: ${normalizedToolUses.map(t =>
+						`${t.name}(${JSON.stringify(normalizeToolParameters(t.parameters))})`).join(', ')}`);
 				}
-				if (askThisTurn) {
-					messages.push(assistantMessageFromResponse(responseText, []));
+
+				const ambiguity = shouldBlockMutationsForAmbiguity({
+					objective: mission.objective,
+					evidenceSummaries: [...mission.evidence.values()].map(entry => entry.summary),
+					askedClarification: mission.askedClarification,
+					userResolvedTarget: mission.userResolvedTarget,
+				});
+				const { allowed, blocked } = filterBlockedToolUses(normalizedToolUses, ambiguity.block);
+				const hasAskQuestions = normalizedToolUses.some(toolUse =>
+					toolUse.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || resolveToolIdFromOpenAiName(toolUse.name, availableTools) === AskQuestionsToolId);
+				messages.push(assistantMessageFromResponse(responseText, normalizedToolUses));
+				if (askThisTurn && !hasAskQuestions) {
+					for (const toolUse of normalizedToolUses) {
+						const skipped = 'Skipped: need a user decision before more tools.';
+						messages.push({
+							role: ChatMessageRole.User,
+							content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: skipped }], true)],
+						});
+						toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: skipped, isError: true });
+					}
+					collector.addIteration(iterationLog);
 					const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
 					if (decision === 'stop' || decision === 'unavailable') {
 						return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
@@ -314,271 +420,215 @@ export class CoreAgentHarness {
 					pendingAskKind = undefined;
 					continue;
 				}
+				if (blocked.length) {
+					const reason = ambiguity.reason ?? 'Ask one focused question before editing or launching.';
+					for (const toolUse of blocked) {
+						messages.push({
+							role: ChatMessageRole.User,
+							content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: reason }], true)],
+						});
+						toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: reason, isError: true });
+						collector.addError({ message: reason, toolCallId: toolUse.toolCallId, toolName: toolUse.name });
+					}
+				}
+
+				const scheduled: ICoreAgentScheduledToolCall[] = allowed.map(toolUse => ({
+					name: toolUse.name,
+					toolId: resolveToolIdFromOpenAiName(toolUse.name, availableTools),
+					toolCallId: toolUse.toolCallId,
+					parameters: normalizeToolParameters(toolUse.parameters),
+				}));
+
+				const executed = await executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
+					if (!call.toolId) {
+						const errorText = localize('coreAgent.unknownTool', 'Unknown tool: {0}', call.name);
+						return { errorText, isError: true as const, resultText: errorText, mutating: false, path: undefined as string | undefined, durationMs: 0 };
+					}
+					const invocation: IToolInvocation = {
+						callId: call.toolCallId,
+						toolId: call.toolId,
+						parameters: call.parameters,
+						context: {
+							sessionResource: request.sessionResource,
+							workingDirectory: request.workingDirectory,
+						},
+						chatRequestId: request.requestId,
+						chatStreamToolCallId: call.toolCallId,
+					};
+					const started = Date.now();
+					const toolObs = obs?.startTool({
+						toolName: call.name,
+						toolCallId: call.toolCallId,
+						requestModel: modelId,
+					});
+					try {
+						const toolResult = await this._languageModelToolsService.invokeTool(invocation, countTokens, callToken);
+						const textParts: IToolResultTextPart[] = toolResult.content
+							.filter((part: IToolResult['content'][number]): part is IToolResultTextPart => part.kind === 'text');
+						let resultText = stringifyToolResultContent(toolResult.content) || toolResult.toolResultMessage?.toString() || '(empty result)';
+						const stored = maybeStoreOversizedOutput(this._artifacts, resultText);
+						resultText = stored.text;
+						if (textParts.length === 0 && resultText) {
+							textParts.push({ kind: 'text', value: resultText });
+						} else if (stored.artifactId && textParts[0]) {
+							textParts[0] = { kind: 'text', value: resultText };
+						}
+						const kind = classifyCoreAgentTool(call.toolId ?? call.name);
+						const mutating = kind === CoreAgentToolKind.Mutating && call.name !== CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete && call.toolId !== TaskCompleteToolId;
+						const path = mutating ? getStringParam(call.parameters, ['filePath', 'path', 'target_file']) : undefined;
+						const errorText = typeof toolResult.toolResultError === 'string'
+							? toolResult.toolResultError
+							: (toolResult.toolResultError ? resultText : undefined);
+						toolObs?.complete({
+							arguments: call.parameters,
+							result: resultText,
+							error: errorText,
+						});
+						return {
+							errorText,
+							isError: !!toolResult.toolResultError,
+							resultText,
+							textParts: textParts.length ? textParts : [{ kind: 'text' as const, value: resultText }],
+							mutating,
+							path,
+							durationMs: Date.now() - started,
+							toolId: call.toolId,
+						};
+					} catch (err) {
+						if (callToken.isCancellationRequested) {
+							toolObs?.complete({ arguments: call.parameters, error: err });
+							throw err;
+						}
+						const message = err instanceof Error ? err.message : String(err);
+						this._logService.warn(`[CoreAgent] tool ${call.toolId} failed`, err);
+						toolObs?.complete({ arguments: call.parameters, error: err });
+						return {
+							errorText: message,
+							isError: true as const,
+							resultText: message,
+							textParts: [{ kind: 'text' as const, value: message }],
+							mutating: false,
+							path: undefined,
+							durationMs: Date.now() - started,
+							toolId: call.toolId,
+						};
+					}
+				}, token, {
+					parallel: parallelEnabled,
+					maxParallel: options.maxParallelTools ?? profile.maxParallelToolCalls ?? CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS,
+				});
+
+				let verifiedComplete = false;
+				let stallAction: CoreAgentStallAction = 'none';
+				for (const item of executed) {
+					const call = item.call;
+					const value = item.value;
+					const errorText = value?.isError ? (value.errorText || value.resultText) : (item.error instanceof Error ? item.error.message : item.error ? String(item.error) : undefined);
+					const resultText = value?.resultText ?? errorText ?? '(empty result)';
+					const isError = !!(value?.isError || item.error);
+					const textParts = value?.textParts ?? [{ kind: 'text' as const, value: resultText }];
+					messages.push({
+						role: ChatMessageRole.User,
+						content: [toolResultToChatMessagePart(call.toolCallId, textParts, isError)],
+					});
+					toolResultsLog.push({ toolCallId: call.toolCallId, preview: resultText, isError });
+					collector.addNormalizedCall({
+						name: call.name,
+						toolCallId: call.toolCallId,
+						parameters: call.parameters,
+						signature: signatureForToolCall(call.name, call.parameters),
+						isError,
+						durationMs: value?.durationMs ?? item.durationMs,
+						mutating: value?.mutating,
+					});
+					if (isError) {
+						collector.addError({ message: resultText, toolCallId: call.toolCallId, toolName: call.name });
+					}
+					if (value?.mutating && value.path) {
+						collector.addMutation({ path: value.path, toolCallId: call.toolCallId });
+						mission.recordChangedFile(value.path);
+					}
+					const evidence = mission.recordEvidence({
+						toolCallId: call.toolCallId,
+						toolName: call.name,
+						summary: resultText.slice(0, 240),
+						isError,
+						hash: evidenceHash(call.name, call.parameters, resultText),
+						iteration,
+						mutating: !!value?.mutating,
+						path: getStringParam(call.parameters, ['filePath', 'path']),
+					});
+					if (missionEnabled) {
+						const kind = classifyCoreAgentTool(call.toolId ?? call.name);
+						stallAction = stallDetector.record({
+							toolName: call.name,
+							parameters: call.parameters,
+							resultPreview: resultText,
+							isError,
+							novelHash: evidence.novelHash,
+							mutating: !!value?.mutating,
+							verification: evidence.verification && !isError,
+							isReadSearch: kind === CoreAgentToolKind.ReadOnly,
+							isAskQuestions: call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId,
+						});
+					}
+					if (call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId) {
+						mission.markClarificationAsked();
+						if (!isError && decideCoreAgentAskOutcome(resultText) === 'stop') {
+							return this._stopForUserDecision(mission, finish, progress);
+						}
+						if (!isError) {
+							stallDetector.resetEpisode();
+							windowTurn = 0;
+							pendingAskKind = undefined;
+							stallAction = 'none';
+						}
+					}
+					if ((call.name === CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete || call.toolId === TaskCompleteToolId) && !isError) {
+						const decision = mission.evaluateCompletion({
+							summary: String(call.parameters['summary'] ?? resultText),
+							acceptanceCriteria: Array.isArray(call.parameters['acceptanceCriteria']) ? call.parameters['acceptanceCriteria'] as string[] : undefined,
+						});
+						if (decision.accepted) {
+							collector.addEvidence({ toolCallId: call.toolCallId, summary: decision.reason });
+							verifiedComplete = true;
+						} else {
+							messages.push({
+								role: ChatMessageRole.User,
+								content: [{ type: 'text', value: `Completion rejected: ${decision.reason}` }],
+							});
+						}
+					}
+					if (isError && this._tripRepeatedToolFailureBreaker(failureTracker, call.name, call.parameters, resultText, messages, debug)) {
+						explanationTurnPending = true;
+					}
+				}
+
+				collector.addIteration(iterationLog);
+				if (debug) {
+					this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} tool results: ${iterationLog.toolResults.map(r =>
+						`${r.toolCallId}=${truncateForCoreAgentLog(r.preview, 100)}`).join(' | ') || '(none)'}`);
+				}
+
+				if (verifiedComplete) {
+					return finish(CoreAgentHarnessStopReason.CompletedVerified, {}, CoreAgentMissionTerminalState.CompletedVerified);
+				}
+
 				if (isExplanationTurn) {
 					return finish(CoreAgentHarnessStopReason.CircuitBreaker, {}, CoreAgentMissionTerminalState.Failed);
 				}
-				if (!responseText.trim()) {
-					progress([{ kind: 'markdownContent', content: new MarkdownString(localize('coreAgent.emptyResponse', 'The model returned an empty response.')) }]);
-					return finish(CoreAgentHarnessStopReason.EmptyOutput);
-				}
-				if (missionEnabled && mode === CoreAgentHarnessMode.Agent && !mission.conversational) {
-					const decision = mission.evaluateCompletion({ summary: responseText.trim() });
-					if (decision.accepted) {
-						return finish(CoreAgentHarnessStopReason.CompletedVerified, {}, CoreAgentMissionTerminalState.CompletedVerified);
-					}
-				}
-				if (missionEnabled && mission.changedFiles.length > 0 && !mission.conversational && !completionReminderSent && (maxIterations === undefined || iteration + 1 < maxIterations)) {
-					messages.push(assistantMessageFromResponse(responseText, []));
-					messages.push({ role: ChatMessageRole.User, content: [{ type: 'text', value: mission.formatReminder('completion') }] });
-					completionReminderSent = true;
-					continue;
-				}
-				return finish(CoreAgentHarnessStopReason.Completed);
-			}
 
-			const normalizedToolUses = ensureToolCallIds(toolUses);
-			const toolResultsLog: ICoreAgentHarnessIterationLog['toolResults'][number][] = [];
-			const iterationLog: ICoreAgentHarnessIterationLog = {
-				iteration,
-				responseTextPreview: responseText,
-				toolCalls: normalizedToolUses.map(toolUse => ({
-					name: toolUse.name,
-					toolCallId: toolUse.toolCallId,
-					parameters: normalizeToolParameters(toolUse.parameters),
-				})),
-				toolResults: toolResultsLog,
-			};
-
-			if (debug) {
-				this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} model tool calls: ${normalizedToolUses.map(t =>
-					`${t.name}(${JSON.stringify(normalizeToolParameters(t.parameters))})`).join(', ')}`);
-			}
-
-			const ambiguity = shouldBlockMutationsForAmbiguity({
-				objective: mission.objective,
-				evidenceSummaries: [...mission.evidence.values()].map(entry => entry.summary),
-				askedClarification: mission.askedClarification,
-				userResolvedTarget: mission.userResolvedTarget,
-			});
-			const { allowed, blocked } = filterBlockedToolUses(normalizedToolUses, ambiguity.block);
-			const hasAskQuestions = normalizedToolUses.some(toolUse =>
-				toolUse.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || resolveToolIdFromOpenAiName(toolUse.name, availableTools) === AskQuestionsToolId);
-			messages.push(assistantMessageFromResponse(responseText, normalizedToolUses));
-			if (askThisTurn && !hasAskQuestions) {
-				for (const toolUse of normalizedToolUses) {
-					const skipped = 'Skipped: need a user decision before more tools.';
-					messages.push({
-						role: ChatMessageRole.User,
-						content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: skipped }], true)],
-					});
-					toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: skipped, isError: true });
-				}
-				collector.addIteration(iterationLog);
-				const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
-				if (decision === 'stop' || decision === 'unavailable') {
-					return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
-						? localize('coreAgent.needDecision', 'I need a decision to continue.')
-						: undefined);
-				}
-				stallDetector.resetEpisode();
-				windowTurn = 0;
-				pendingAskKind = undefined;
-				continue;
-			}
-			if (blocked.length) {
-				const reason = ambiguity.reason ?? 'Ask one focused question before editing or launching.';
-				for (const toolUse of blocked) {
-					messages.push({
-						role: ChatMessageRole.User,
-						content: [toolResultToChatMessagePart(toolUse.toolCallId, [{ kind: 'text', value: reason }], true)],
-					});
-					toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: reason, isError: true });
-					collector.addError({ message: reason, toolCallId: toolUse.toolCallId, toolName: toolUse.name });
+				if (missionEnabled && stallAction === 'think') {
+					mission.noteRefocus();
+					mission.setPendingCheckpoint(mission.formatReminder('think'));
+					stallDetector.noteThinkSent();
+				} else if (missionEnabled && stallAction === 'ask') {
+					forceAskNext = true;
+					mission.setPendingCheckpoint(mission.formatReminder('ask'));
 				}
 			}
-
-			const scheduled: ICoreAgentScheduledToolCall[] = allowed.map(toolUse => ({
-				name: toolUse.name,
-				toolId: resolveToolIdFromOpenAiName(toolUse.name, availableTools),
-				toolCallId: toolUse.toolCallId,
-				parameters: normalizeToolParameters(toolUse.parameters),
-			}));
-
-			const executed = await executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
-				if (!call.toolId) {
-					const errorText = localize('coreAgent.unknownTool', 'Unknown tool: {0}', call.name);
-					return { errorText, isError: true as const, resultText: errorText, mutating: false, path: undefined as string | undefined, durationMs: 0 };
-				}
-				const invocation: IToolInvocation = {
-					callId: call.toolCallId,
-					toolId: call.toolId,
-					parameters: call.parameters,
-					context: {
-						sessionResource: request.sessionResource,
-						workingDirectory: request.workingDirectory,
-					},
-					chatRequestId: request.requestId,
-					chatStreamToolCallId: call.toolCallId,
-				};
-				const started = Date.now();
-				try {
-					const toolResult = await this._languageModelToolsService.invokeTool(invocation, countTokens, callToken);
-					const textParts: IToolResultTextPart[] = toolResult.content
-						.filter((part: IToolResult['content'][number]): part is IToolResultTextPart => part.kind === 'text');
-					let resultText = stringifyToolResultContent(toolResult.content) || toolResult.toolResultMessage?.toString() || '(empty result)';
-					const stored = maybeStoreOversizedOutput(this._artifacts, resultText);
-					resultText = stored.text;
-					if (textParts.length === 0 && resultText) {
-						textParts.push({ kind: 'text', value: resultText });
-					} else if (stored.artifactId && textParts[0]) {
-						textParts[0] = { kind: 'text', value: resultText };
-					}
-					const kind = classifyCoreAgentTool(call.toolId ?? call.name);
-					const mutating = kind === CoreAgentToolKind.Mutating && call.name !== CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete && call.toolId !== TaskCompleteToolId;
-					const path = mutating ? getStringParam(call.parameters, ['filePath', 'path', 'target_file']) : undefined;
-					const errorText = typeof toolResult.toolResultError === 'string'
-						? toolResult.toolResultError
-						: (toolResult.toolResultError ? resultText : undefined);
-					return {
-						errorText,
-						isError: !!toolResult.toolResultError,
-						resultText,
-						textParts: textParts.length ? textParts : [{ kind: 'text' as const, value: resultText }],
-						mutating,
-						path,
-						durationMs: Date.now() - started,
-						toolId: call.toolId,
-					};
-				} catch (err) {
-					if (callToken.isCancellationRequested) {
-						throw err;
-					}
-					const message = err instanceof Error ? err.message : String(err);
-					this._logService.warn(`[CoreAgent] tool ${call.toolId} failed`, err);
-					return {
-						errorText: message,
-						isError: true as const,
-						resultText: message,
-						textParts: [{ kind: 'text' as const, value: message }],
-						mutating: false,
-						path: undefined,
-						durationMs: Date.now() - started,
-						toolId: call.toolId,
-					};
-				}
-			}, token, {
-				parallel: parallelEnabled,
-				maxParallel: options.maxParallelTools ?? profile.maxParallelToolCalls ?? CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS,
-			});
-
-			let verifiedComplete = false;
-			let stallAction: CoreAgentStallAction = 'none';
-			for (const item of executed) {
-				const call = item.call;
-				const value = item.value;
-				const errorText = value?.isError ? (value.errorText || value.resultText) : (item.error instanceof Error ? item.error.message : item.error ? String(item.error) : undefined);
-				const resultText = value?.resultText ?? errorText ?? '(empty result)';
-				const isError = !!(value?.isError || item.error);
-				const textParts = value?.textParts ?? [{ kind: 'text' as const, value: resultText }];
-				messages.push({
-					role: ChatMessageRole.User,
-					content: [toolResultToChatMessagePart(call.toolCallId, textParts, isError)],
-				});
-				toolResultsLog.push({ toolCallId: call.toolCallId, preview: resultText, isError });
-				collector.addNormalizedCall({
-					name: call.name,
-					toolCallId: call.toolCallId,
-					parameters: call.parameters,
-					signature: signatureForToolCall(call.name, call.parameters),
-					isError,
-					durationMs: value?.durationMs ?? item.durationMs,
-					mutating: value?.mutating,
-				});
-				if (isError) {
-					collector.addError({ message: resultText, toolCallId: call.toolCallId, toolName: call.name });
-				}
-				if (value?.mutating && value.path) {
-					collector.addMutation({ path: value.path, toolCallId: call.toolCallId });
-					mission.recordChangedFile(value.path);
-				}
-				const evidence = mission.recordEvidence({
-					toolCallId: call.toolCallId,
-					toolName: call.name,
-					summary: resultText.slice(0, 240),
-					isError,
-					hash: evidenceHash(call.name, call.parameters, resultText),
-					iteration,
-					mutating: !!value?.mutating,
-					path: getStringParam(call.parameters, ['filePath', 'path']),
-				});
-				if (missionEnabled) {
-					const kind = classifyCoreAgentTool(call.toolId ?? call.name);
-					stallAction = stallDetector.record({
-						toolName: call.name,
-						parameters: call.parameters,
-						resultPreview: resultText,
-						isError,
-						novelHash: evidence.novelHash,
-						mutating: !!value?.mutating,
-						verification: evidence.verification && !isError,
-						isReadSearch: kind === CoreAgentToolKind.ReadOnly,
-						isAskQuestions: call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId,
-					});
-				}
-				if (call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions || call.toolId === AskQuestionsToolId) {
-					mission.markClarificationAsked();
-					if (!isError && decideCoreAgentAskOutcome(resultText) === 'stop') {
-						return this._stopForUserDecision(mission, finish, progress);
-					}
-					if (!isError) {
-						stallDetector.resetEpisode();
-						windowTurn = 0;
-						pendingAskKind = undefined;
-						stallAction = 'none';
-					}
-				}
-				if ((call.name === CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete || call.toolId === TaskCompleteToolId) && !isError) {
-					const decision = mission.evaluateCompletion({
-						summary: String(call.parameters['summary'] ?? resultText),
-						acceptanceCriteria: Array.isArray(call.parameters['acceptanceCriteria']) ? call.parameters['acceptanceCriteria'] as string[] : undefined,
-					});
-					if (decision.accepted) {
-						collector.addEvidence({ toolCallId: call.toolCallId, summary: decision.reason });
-						verifiedComplete = true;
-					} else {
-						messages.push({
-							role: ChatMessageRole.User,
-							content: [{ type: 'text', value: `Completion rejected: ${decision.reason}` }],
-						});
-					}
-				}
-				if (isError && this._tripRepeatedToolFailureBreaker(failureTracker, call.name, call.parameters, resultText, messages, debug)) {
-					explanationTurnPending = true;
-				}
-			}
-
-			collector.addIteration(iterationLog);
-			if (debug) {
-				this._logService.info(`[CoreAgent][harness] iteration ${iteration + 1} tool results: ${iterationLog.toolResults.map(r =>
-					`${r.toolCallId}=${truncateForCoreAgentLog(r.preview, 100)}`).join(' | ') || '(none)'}`);
-			}
-
-			if (verifiedComplete) {
-				return finish(CoreAgentHarnessStopReason.CompletedVerified, {}, CoreAgentMissionTerminalState.CompletedVerified);
-			}
-
-			if (isExplanationTurn) {
-				return finish(CoreAgentHarnessStopReason.CircuitBreaker, {}, CoreAgentMissionTerminalState.Failed);
-			}
-
-			if (missionEnabled && stallAction === 'think') {
-				mission.noteRefocus();
-				mission.setPendingCheckpoint(mission.formatReminder('think'));
-				stallDetector.noteThinkSent();
-			} else if (missionEnabled && stallAction === 'ask') {
-				forceAskNext = true;
-				mission.setPendingCheckpoint(mission.formatReminder('ask'));
-			}
+		} finally {
+			await obs?.flush();
 		}
 	}
 

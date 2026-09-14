@@ -8,6 +8,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { IRequestService } from '../../../../platform/request/common/request.js';
 import { localize } from '../../../../nls.js';
 import { IWorkbenchContribution, WorkbenchPhase, registerWorkbenchContribution2 } from '../../../common/contributions.js';
 import {
@@ -20,6 +21,7 @@ import { CORE_AGENT_HELLO_AGENT_ID } from '../common/coreAgentConstants.js';
 import { clearCoreAgentCustomModes, createCoreAgentPlanCustomMode, registerCoreAgentCustomMode } from '../common/coreAgentCustomModes.js';
 import { CoreAgent, createCoreHelloAgentData } from './coreAgent.js';
 import { registerCoreAgentToolsContribution } from './coreAgentTools.contribution.js';
+import { initializeCoreAgentAgento11y, shutdownCoreAgentAgento11y } from '../common/harness/coreAgentAgento11y.js';
 
 /**
  * Registers the in-workbench default chat agent (data + implementation).
@@ -39,11 +41,16 @@ export class CoreAgentAgentsContribution extends Disposable implements IWorkbenc
 		@IInstantiationService private readonly _instantiationService: IInstantiationService,
 		@IChatAgentService private readonly _chatAgentService: IChatAgentService,
 		@ILogService private readonly _logService: ILogService,
+		@IRequestService requestService: IRequestService,
 	) {
 		super();
 
 		this._enabledContext = CoreAgentContextKeys.enabled.bindTo(contextKeyService);
 		this._update();
+		this._register({ dispose: () => { void shutdownCoreAgentAgento11y(); } });
+		void initializeCoreAgentAgento11y(requestService, this._logService).catch(err => {
+			this._logService.warn('[CoreAgent] Agent Observability init failed', err);
+		});
 
 		this._register(this._configurationService.onDidChangeConfiguration(e => {
 			if (e.affectsConfiguration(CORE_AGENT_CONFIG_KEY)) {

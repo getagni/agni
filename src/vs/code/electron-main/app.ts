@@ -147,6 +147,8 @@ import { AgentNetworkFilterService, IAgentNetworkFilterService } from '../../pla
 import { ITerminalSandboxService, NullTerminalSandboxService } from '../../platform/sandbox/common/terminalSandboxService.js';
 import { CORE_AGENT_RUN_SHELL_CHANNEL_NAME, CoreAgentRunShellChannel } from '../../platform/coreAgent/common/coreAgentRunShellIpc.js';
 import { CoreAgentRunShellExecutor } from '../../platform/coreAgent/node/coreAgentRunShellExecutor.js';
+import { CORE_AGENT_AGENTO11Y_CHANNEL_NAME, CoreAgentAgento11yChannel } from '../../platform/coreAgent/common/coreAgentAgento11yIpc.js';
+import { CoreAgentAgento11yHttpExecutor } from '../../platform/coreAgent/node/coreAgentAgento11yHttp.js';
 import ErrorTelemetry from '../../platform/telemetry/electron-main/errorTelemetry.js';
 
 type OSProxyConfigEvent = {
@@ -1433,6 +1435,7 @@ export class CodeApplication extends Disposable {
 
 		// Core Agent run shell
 		mainProcessElectronServer.registerChannel(CORE_AGENT_RUN_SHELL_CHANNEL_NAME, new CoreAgentRunShellChannel(new CoreAgentRunShellExecutor()));
+		mainProcessElectronServer.registerChannel(CORE_AGENT_AGENTO11Y_CHANNEL_NAME, new CoreAgentAgento11yChannel(new CoreAgentAgento11yHttpExecutor()));
 
 		// MCP
 		const mcpDiscoveryChannel = ProxyChannel.fromService(accessor.get(INativeMcpDiscoveryHelperService), disposables);

@@ -1586,7 +1586,11 @@ export default defineConfig(
 						'yauzl',
 						'yazl',
 						'zlib',
-						'chrome-remote-interface'
+						'chrome-remote-interface',
+						'@grafana/agento11y-core',
+						'@opentelemetry/api',
+						'@opentelemetry/sdk-trace-base',
+						'@opentelemetry/sdk-metrics',
 					]
 				},
 				{
@@ -1830,6 +1834,10 @@ export default defineConfig(
 						'vs/workbench/contrib/terminal/terminalContribExports*',
 						'vscode-notebook-renderer', // Type only import
 						'@vscode/tree-sitter-wasm', // type import
+						'@grafana/agento11y-core',
+						'@opentelemetry/api',
+						'@opentelemetry/sdk-trace-base',
+						'@opentelemetry/sdk-metrics',
 						{
 							'when': 'hasBrowser',
 							'pattern': '@xterm/xterm'
