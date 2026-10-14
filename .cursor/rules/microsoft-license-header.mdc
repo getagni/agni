@@ -1,5 +1,0 @@
----
-alwaysApply: true
----
-
-Do not add Microsoft copyright headers to new files. Proprietary headers may be added later; hygiene and ESLint no longer require the Microsoft header block.

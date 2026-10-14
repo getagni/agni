@@ -26,6 +26,6 @@ Configure the model endpoint and token in desktop Settings, or export `CUSTOM_LL
 node packages/core-agent/dist/cli.js --cwd /path/to/project --prompt 'Explain the request lifecycle'
 ```
 
-The harness builds from its own source and declared dependencies. It does not import editor sources, editor services, Electron, or an extension host. The legacy editor tree is no longer used by the standalone build; its removal is a separate pending cleanup.
+The harness builds from its own source and declared dependencies. It does not import editor sources, editor services, Electron, or an extension host. The old editor implementation is retained in Git history only.
 
 See the [harness guide](packages/core-agent/README.md) and [desktop guide](packages/core-agent-desktop/README.md) for API, configuration, and runtime details.
