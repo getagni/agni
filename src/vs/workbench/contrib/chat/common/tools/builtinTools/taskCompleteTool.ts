@@ -5,8 +5,9 @@
 
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { IPreparedToolInvocation, IToolData, IToolImpl, IToolInvocation, IToolInvocationPreparationContext, IToolResult, ToolDataSource, ToolInvocationPresentation, ToolProgress, CountTokensCallback } from '../languageModelToolsService.js';
+import { TaskCompleteToolId } from './toolIds.js';
 
-export const TaskCompleteToolId = 'task_complete';
+export { TaskCompleteToolId } from './toolIds.js';
 
 /**
  * Message sent to the agent when the session goes idle without task completion.

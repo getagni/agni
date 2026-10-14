@@ -6,7 +6,7 @@ import { parseFrontMatter } from '../../../../../base/common/yaml.js';
 import { FileOperationError, FileOperationResult, IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IWorkspaceFolder } from '../../../../../platform/workspace/common/workspace.js';
-import { SKILL_FILENAME } from '../../../chat/common/promptSyntax/config/promptFileLocations.js';
+import { SKILL_FILENAME } from '../../../chat/common/promptSyntax/config/promptFileNames.js';
 import { CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 import { isUserFacingRequest } from './coreAgentMissionController.js';
 
@@ -86,9 +86,9 @@ export function formatWorkspaceSkillsIndexSection(entries: readonly IWorkspaceSk
 }
 
 export async function loadWorkspaceSkills(
-	fileService: IFileService,
+	fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 	folders: readonly IWorkspaceFolder[],
-	logService: ILogService,
+	logService: Pick<ILogService, 'warn'>,
 	token: CancellationToken,
 ): Promise<IWorkspaceSkillIndexEntry[]> {
 	const seen = new Set<string>();
@@ -113,10 +113,10 @@ export async function loadWorkspaceSkills(
 }
 
 async function loadSkillsFromSourceFolder(
-	fileService: IFileService,
+	fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 	workspaceFolder: IWorkspaceFolder,
 	source: string,
-	logService: ILogService,
+	logService: Pick<ILogService, 'warn'>,
 	token: CancellationToken,
 ): Promise<IWorkspaceSkillIndexEntry[]> {
 	const sourceUri = URI.joinPath(workspaceFolder.uri, source);

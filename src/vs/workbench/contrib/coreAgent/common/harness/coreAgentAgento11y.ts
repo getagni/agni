@@ -6,9 +6,10 @@ import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { IRequestService, NO_FETCH_TELEMETRY } from '../../../../../platform/request/common/request.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
-import { ChatMessageRole, IChatMessage, IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
+import { ChatMessageRole } from '../../../chat/common/languageModelRoles.js';
+import type { IChatMessage, IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
 import { IChatAgentRequest } from '../../../chat/common/participants/chatAgents.js';
-import { toCoreAgentApiModelId } from '../coreAgentProviderProfile.js';
+import { toCoreAgentApiModelId } from '../coreAgentProviderProfiles.js';
 
 export const CORE_AGENT_AGENTO11Y_AGENT_NAME = 'coreAgentHarness';
 export const CORE_AGENT_AGENTO11Y_AGENT_VERSION = '1.0.0';
@@ -60,7 +61,20 @@ export interface ICoreAgentAgento11yGenerationStart {
 	readonly tags?: Record<string, string>;
 }
 
-export interface ICoreAgentAgento11yGenerationComplete {
+export interface ICoreAgentModelResult {
+	readonly responseId?: string;
+	readonly responseModel?: string;
+	readonly usage?: {
+		inputTokens?: number;
+		outputTokens?: number;
+		totalTokens?: number;
+		cacheReadInputTokens?: number;
+		cacheWriteInputTokens?: number;
+		reasoningTokens?: number;
+	};
+}
+
+export interface ICoreAgentAgento11yGenerationComplete extends ICoreAgentModelResult {
 	readonly responseText: string;
 	readonly toolUses?: readonly IChatResponseToolUsePart[];
 	readonly thinking?: string;
@@ -91,7 +105,7 @@ export interface ICoreAgentAgento11yRuntime {
 
 let registeredRuntime: ICoreAgentAgento11yRuntime | undefined;
 let sdkClientPromise: Promise<ISdkClient | undefined> | undefined;
-let sdkDeps: { requestService: IRequestService; logService: ILogService } | undefined;
+let sdkDeps: { requestService: IRequestService | undefined; logService: Pick<ILogService, 'info' | 'warn'> } | undefined;
 let httpTransport: ICoreAgentAgento11yHttpTransport | undefined;
 
 export type ICoreAgentAgento11yHttpTransport = (url: string, body: string, headers: Record<string, string>) => Promise<{ status: number; text: string }>;
@@ -101,8 +115,8 @@ export function registerCoreAgentAgento11yHttpTransport(transport: ICoreAgentAge
 }
 
 async function postAgento11yHttp(
-	requestService: IRequestService,
-	logService: ILogService,
+	requestService: IRequestService | undefined,
+	logService: Pick<ILogService, 'info' | 'warn'>,
 	url: string,
 	body: string,
 	headers: Record<string, string>,
@@ -116,6 +130,7 @@ async function postAgento11yHttp(
 			}
 			return result.status;
 		}
+		if (!requestService) { throw new Error('No Agent Observability HTTP transport configured.'); }
 		const context = await requestService.request({
 			type: 'POST',
 			url,
@@ -180,7 +195,7 @@ export function chatMessagesToAgento11y(messages: readonly IChatMessage[]): { sy
 	};
 }
 
-export async function initializeCoreAgentAgento11y(requestService: IRequestService, logService: ILogService): Promise<void> {
+export async function initializeCoreAgentAgento11y(requestService: IRequestService | undefined, logService: Pick<ILogService, 'info' | 'warn'>): Promise<void> {
 	sdkDeps = { requestService, logService };
 	await getOrCreateSdkClient(requestService, logService);
 }
@@ -294,14 +309,14 @@ interface ISdkClient {
 	shutdown(): Promise<void>;
 }
 
-async function getOrCreateSdkClient(requestService: IRequestService, logService: ILogService): Promise<ISdkClient | undefined> {
+async function getOrCreateSdkClient(requestService: IRequestService | undefined, logService: Pick<ILogService, 'info' | 'warn'>): Promise<ISdkClient | undefined> {
 	if (!sdkClientPromise) {
 		sdkClientPromise = createSdkClient(requestService, logService);
 	}
 	return sdkClientPromise;
 }
 
-async function createSdkClient(requestService: IRequestService, logService: ILogService): Promise<ISdkClient | undefined> {
+async function createSdkClient(requestService: IRequestService | undefined, logService: Pick<ILogService, 'info' | 'warn'>): Promise<ISdkClient | undefined> {
 	const parsed = readAgento11yEnv();
 	if (!parsed) {
 		return undefined;
@@ -329,7 +344,7 @@ class DirectAgento11yClient implements ISdkClient {
 	constructor(
 		private readonly exporter: RequestServiceGenerationExporter,
 		private readonly otlp: IOtlpExporters | undefined,
-		private readonly logService: ILogService,
+		private readonly logService: Pick<ILogService, 'info' | 'warn'>,
 	) { }
 
 	startStreamingGeneration(start: Record<string, unknown>): ISdkRecorder {
@@ -503,7 +518,7 @@ class SdkAgento11ySession implements ICoreAgentAgento11ySession {
 	constructor(
 		private readonly client: ISdkClient,
 		request: IChatAgentRequest,
-		private readonly logService: ILogService,
+		private readonly logService: Pick<ILogService, 'info' | 'warn'>,
 	) {
 		this.conversationId = conversationIdFromSessionResource(request.sessionResource);
 	}
@@ -559,7 +574,9 @@ class SdkAgento11ySession implements ICoreAgentAgento11ySession {
 						content: result.responseText || undefined,
 						parts: outputParts,
 					}] : undefined,
-					responseModel: toCoreAgentApiModelId(args.modelName),
+					responseId: result.responseId,
+					responseModel: result.responseModel ?? toCoreAgentApiModelId(args.modelName),
+					usage: result.usage,
 					stopReason: result.stopReason,
 				});
 				recorder.end();
@@ -630,8 +647,8 @@ class SdkAgento11ySession implements ICoreAgentAgento11ySession {
 class RequestServiceGenerationExporter implements GenerationExporter {
 	constructor(
 		private readonly env: ICoreAgentAgento11yEnv,
-		private readonly requestService: IRequestService,
-		private readonly logService: ILogService,
+		private readonly requestService: IRequestService | undefined,
+		private readonly logService: Pick<ILogService, 'info' | 'warn'>,
 	) { }
 
 	async exportGenerations(request: ExportGenerationsRequest): Promise<ExportGenerationsResponse> {
@@ -673,7 +690,7 @@ interface IOtlpExporters {
 	readonly metrics: RequestServiceOtlpMetricExporter;
 }
 
-function createOtlpExporters(env: ICoreAgentAgento11yEnv, requestService: IRequestService, logService: ILogService): IOtlpExporters | undefined {
+function createOtlpExporters(env: ICoreAgentAgento11yEnv, requestService: IRequestService | undefined, logService: Pick<ILogService, 'info' | 'warn'>): IOtlpExporters | undefined {
 	if (!env.otlpEndpoint) {
 		return undefined;
 	}
@@ -688,8 +705,8 @@ class RequestServiceOtlpTraceExporter {
 	constructor(
 		private readonly url: string,
 		private readonly headers: Record<string, string>,
-		private readonly requestService: IRequestService,
-		private readonly logService: ILogService,
+		private readonly requestService: IRequestService | undefined,
+		private readonly logService: Pick<ILogService, 'info' | 'warn'>,
 	) { }
 
 	export(spans: readonly IOtlpSpanLike[], resultCallback: (result: { code: number }) => void): void {
@@ -707,8 +724,8 @@ class RequestServiceOtlpMetricExporter {
 	constructor(
 		private readonly url: string,
 		private readonly headers: Record<string, string>,
-		private readonly requestService: IRequestService,
-		private readonly logService: ILogService,
+		private readonly requestService: IRequestService | undefined,
+		private readonly logService: Pick<ILogService, 'info' | 'warn'>,
 	) { }
 
 	export(metrics: unknown, resultCallback: (result: { code: number }) => void): void {

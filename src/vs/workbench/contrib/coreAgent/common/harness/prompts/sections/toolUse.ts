@@ -1,5 +1,5 @@
+import { ManageTodoListToolToolId } from '../../../../../chat/common/tools/builtinTools/toolIds.js';
 import { CORE_AGENT_TOOL_OPENAI_NAMES } from '../../../coreAgentConstants.js';
-import { ManageTodoListToolToolId } from '../../../../../chat/common/tools/builtinTools/manageTodoListTool.js';
 
 export interface IToolUseSectionOptions {
 	readonly mode: 'agent' | 'plan';

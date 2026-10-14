@@ -25,15 +25,15 @@ import { Codicon } from '../../../../../../base/common/codicons.js';
 import { raceCancellation } from '../../../../../../base/common/async.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { TerminalToolId } from '../terminalToolIds.js';
+import { AskQuestionsToolId, AUTOPILOT_ASK_USER_RESPONSE } from './toolIds.js';
 
 /**
  * Response returned to the model when the user is not available (autopilot mode).
  */
-export const AUTOPILOT_ASK_USER_RESPONSE =
-	'The user is not available to respond and will review your work later. Work autonomously and make good decisions.';
+export { AUTOPILOT_ASK_USER_RESPONSE } from './toolIds.js';
 
 // Use a distinct id to avoid clashing with extension-provided tools
-export const AskQuestionsToolId = 'vscode_askQuestions';
+export { AskQuestionsToolId } from './toolIds.js';
 
 // Soft limits are used in the schema to guide the model
 // Hard limits are more lenient and used to truncate if the model overshoots

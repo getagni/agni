@@ -3,15 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { ChatMessageRole, IChatMessage, IChatMessagePart, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
-import { IChatAgentHistoryEntry } from '../../../chat/common/participants/chatAgents.js';
 import { IChatMarkdownContent, IChatToolInvocationSerialized } from '../../../chat/common/chatService/chatService.js';
+import { ChatMessageRole } from '../../../chat/common/languageModelRoles.js';
+import type { IChatMessage, IChatMessagePart, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../../chat/common/languageModels.js';
 import { IChatProgressResponseContent } from '../../../chat/common/model/chatModel.js';
-import { isToolResultInputOutputDetails, IToolData, IToolResultTextPart, stringifyPromptTsxPart } from '../../../chat/common/tools/languageModelToolsService.js';
-import { AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
-import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTools/manageTodoListTool.js';
-import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/taskCompleteTool.js';
+import { IChatAgentHistoryEntry } from '../../../chat/common/participants/chatAgents.js';
+import { AskQuestionsToolId, ManageTodoListToolToolId, ReviewPlanToolId, TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/toolIds.js';
+import type { IToolData, IToolResultTextPart } from '../../../chat/common/tools/languageModelToolsService.js';
+import { isToolResultInputOutputDetails, stringifyPromptTsxPart } from '../../../chat/common/tools/toolResultSerialization.js';
 import {
 	CORE_AGENT_APPLY_PATCH_TOOL_ID,
 	CORE_AGENT_GREP_SEARCH_TOOL_ID,

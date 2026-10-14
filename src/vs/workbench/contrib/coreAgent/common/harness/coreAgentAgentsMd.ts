@@ -5,7 +5,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { FileOperationError, FileOperationResult, IFileService } from '../../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IWorkspaceFolder } from '../../../../../platform/workspace/common/workspace.js';
-import { AGENT_MD_FILENAME } from '../../../chat/common/promptSyntax/config/promptFileLocations.js';
+import { AGENT_MD_FILENAME } from '../../../chat/common/promptSyntax/config/promptFileNames.js';
 import {
 	CORE_AGENT_AGENTS_MD_INCLUDE_MAX_BYTES,
 	CORE_AGENT_AGENTS_MD_INCLUDES_MAX_TOTAL_BYTES,
@@ -67,9 +67,9 @@ export function resolveAgentsMdIncludeUri(folderUri: URI, href: string): URI | u
 }
 
 export async function loadWorkspaceAgentsMd(
-	fileService: IFileService,
+	fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 	folders: readonly IWorkspaceFolder[],
-	logService: ILogService,
+	logService: Pick<ILogService, 'warn'>,
 	token: CancellationToken,
 ): Promise<IWorkspaceAgentsMdEntry[]> {
 	const entries = await Promise.all(folders.map(async (workspaceFolder): Promise<IWorkspaceAgentsMdEntry | undefined> => {
@@ -116,7 +116,7 @@ export function formatWorkspaceAgentsMdSection(entries: readonly IWorkspaceAgent
 }
 
 export async function agentsMdIncludeStatsVersion(
-	fileService: IFileService,
+	fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 	folders: readonly IWorkspaceFolder[],
 	entries: readonly IWorkspaceAgentsMdEntry[],
 ): Promise<string> {
@@ -159,10 +159,10 @@ function normalizeIncludeHref(raw: string | undefined): string | undefined {
 }
 
 async function loadAgentsMdIncludes(
-	fileService: IFileService,
+	fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 	folderUri: URI,
 	agentsMdContent: string,
-	logService: ILogService,
+	logService: Pick<ILogService, 'warn'>,
 	token: CancellationToken,
 ): Promise<IWorkspaceAgentsMdInclude[]> {
 	const includes: IWorkspaceAgentsMdInclude[] = [];

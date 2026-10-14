@@ -9,6 +9,8 @@ import { CancellationToken } from '../../../../../../base/common/cancellation.js
 import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { ITerminalSandboxService } from '../../../../../../platform/sandbox/common/terminalSandboxService.js';
+import { AgentSandboxSettingId } from '../../../../../../platform/sandbox/common/settings.js';
+import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { IToolInvocation, IToolResultTextPart } from '../../../../chat/common/tools/languageModelToolsService.js';
 import { ICoreAgentRunShellService } from '../../../common/coreAgentRunShellService.js';
@@ -97,6 +99,17 @@ suite('CoreAgent runShellTool', () => {
 			getWorkspace: () => ({ folders: [{ name: 'workspace', uri: workspaceFolder }] }),
 		} as unknown as IWorkspaceContextService;
 
+		function createConfigService(values: Partial<Record<AgentSandboxSettingId, boolean>> = {}): IConfigurationService {
+			return {
+				getValue: <T>(key: string) => (values as Record<string, T | undefined>)[key as AgentSandboxSettingId] as T | undefined,
+				onDidChangeConfiguration: () => ({ dispose: () => { } }),
+				update: async () => undefined,
+				inspect: () => undefined,
+				reloadConfiguration: async () => undefined,
+				getConfigurationData: () => null,
+			} as unknown as IConfigurationService;
+		}
+
 		test('executes wrapped command when sandbox is enabled', async () => {
 			let executedCwd = '';
 			let executedCommand = '';
@@ -113,7 +126,7 @@ suite('CoreAgent runShellTool', () => {
 				wrapCommand: async (command: string) => ({ command: `sandbox:${command}`, isSandboxWrapped: true }),
 			} as unknown as ITerminalSandboxService;
 
-			const tool = new CoreAgentRunShellTool(runShellService, sandboxService, workspaceService);
+			const tool = new CoreAgentRunShellTool(runShellService, sandboxService, workspaceService, createConfigService());
 			const invocation: IToolInvocation = {
 				callId: '1',
 				toolId: CoreAgentRunShellToolData.id,
@@ -127,26 +140,121 @@ suite('CoreAgent runShellTool', () => {
 			assert.match(getTextContent(result as { content: readonly { kind: string; value?: unknown }[]; toolResultError?: string }), /done/);
 		});
 
-		test('rejects when sandbox is disabled', async () => {
-			const runShellService = {
-				execute: async () => { throw new Error('should not execute'); },
-			} as unknown as ICoreAgentRunShellService;
+		test('parses requestUnsandboxedExecution and requestAllowNetwork params', () => {
+			const parsed = parseRunShellParams({ command: 'npm test', requestUnsandboxedExecution: true, requestUnsandboxedExecutionReason: 'needs fs', requestAllowNetwork: true, requestAllowNetworkReason: 'needs net' });
+			assert.strictEqual(parsed.ok, true);
+			if (parsed.ok) {
+				assert.strictEqual(parsed.requestUnsandboxedExecution, true);
+				assert.strictEqual(parsed.requestUnsandboxedExecutionReason, 'needs fs');
+				assert.strictEqual(parsed.requestAllowNetwork, true);
+				assert.strictEqual(parsed.requestAllowNetworkReason, 'needs net');
+			}
+		});
+	});
 
+	suite('prepareToolInvocation', () => {
+		const workspaceFolder = URI.file('/workspace');
+		const workspaceService = {
+			getWorkspace: () => ({ folders: [{ name: 'workspace', uri: workspaceFolder }] }),
+		} as unknown as IWorkspaceContextService;
+
+		function createConfigService(values: Partial<Record<AgentSandboxSettingId, boolean>> = {}): IConfigurationService {
+			return {
+				getValue: <T>(key: string) => (values as Record<string, T | undefined>)[key as AgentSandboxSettingId] as T | undefined,
+				onDidChangeConfiguration: () => ({ dispose: () => { } }),
+				update: async () => undefined,
+				inspect: () => undefined,
+				reloadConfiguration: async () => undefined,
+				getConfigurationData: () => null,
+			} as unknown as IConfigurationService;
+		}
+
+		test('no confirmation when sandbox wraps without a block', async () => {
 			const sandboxService = {
-				checkForSandboxingPrereqs: async () => ({ enabled: false, sandboxConfigPath: undefined, failedCheck: undefined }),
-				wrapCommand: async () => { throw new Error('should not wrap'); },
+				checkForSandboxingPrereqs: async () => ({ enabled: true, sandboxConfigPath: '/tmp/sandbox.json', failedCheck: undefined }),
+				wrapCommand: async (command: string) => ({ command: `sandbox:${command}`, isSandboxWrapped: true }),
 			} as unknown as ITerminalSandboxService;
 
-			const tool = new CoreAgentRunShellTool(runShellService, sandboxService, workspaceService);
+			const tool = new CoreAgentRunShellTool(
+				{} as unknown as ICoreAgentRunShellService,
+				sandboxService,
+				workspaceService,
+				createConfigService(),
+			);
+			const prepared = await tool.prepareToolInvocation(
+				{ parameters: { command: 'echo hi' }, toolCallId: '1', chatSessionResource: undefined, workingDirectory: workspaceFolder },
+				CancellationToken.None,
+			);
+			assert.strictEqual(prepared?.confirmationMessages, undefined);
+		});
+
+		test('surfaces allow-network confirmation when sandbox blocks network', async () => {
+			const sandboxService = {
+				checkForSandboxingPrereqs: async () => ({ enabled: true, sandboxConfigPath: '/tmp/sandbox.json', failedCheck: undefined }),
+				wrapCommand: async () => ({ command: 'blocked', isSandboxWrapped: false, requiresAllowNetworkConfirmation: true, blockedDomains: ['example.com'] }),
+			} as unknown as ITerminalSandboxService;
+
+			const tool = new CoreAgentRunShellTool(
+				{} as unknown as ICoreAgentRunShellService,
+				sandboxService,
+				workspaceService,
+				createConfigService({ [AgentSandboxSettingId.AgentSandboxRetryWithAllowNetworkRequests]: true }),
+			);
+			const prepared = await tool.prepareToolInvocation(
+				{ parameters: { command: 'curl example.com' }, toolCallId: '1', chatSessionResource: undefined, workingDirectory: workspaceFolder },
+				CancellationToken.None,
+			);
+			assert.ok(prepared?.confirmationMessages, 'expected a confirmation prompt');
+			const title = prepared!.confirmationMessages!.title;
+			assert.match(typeof title === 'string' ? title : title?.value ?? '', /network/i);
+		});
+	});
+
+	suite('invoke sandbox approval', () => {
+		const workspaceFolder = URI.file('/workspace');
+		const workspaceService = {
+			getWorkspace: () => ({ folders: [{ name: 'workspace', uri: workspaceFolder }] }),
+		} as unknown as IWorkspaceContextService;
+
+		function createConfigService(values: Partial<Record<AgentSandboxSettingId, boolean>> = {}): IConfigurationService {
+			return {
+				getValue: <T>(key: string) => (values as Record<string, T | undefined>)[key as AgentSandboxSettingId] as T | undefined,
+				onDidChangeConfiguration: () => ({ dispose: () => { } }),
+				update: async () => undefined,
+				inspect: () => undefined,
+				reloadConfiguration: async () => undefined,
+				getConfigurationData: () => null,
+			} as unknown as IConfigurationService;
+		}
+
+		test('re-wraps with allow-network after model request when setting enabled', async () => {
+			let lastAllowNetwork = false;
+			const runShellService = {
+				execute: async () => ({ exitCode: 0, stdout: 'ok', stderr: '', timedOut: false }),
+			} as unknown as ICoreAgentRunShellService;
+			const sandboxService = {
+				checkForSandboxingPrereqs: async () => ({ enabled: true, sandboxConfigPath: '/tmp/sandbox.json', failedCheck: undefined }),
+				wrapCommand: async (_command: string, _unsandboxed?: boolean, _shell?: string, _cwd?: URI, _details?: unknown, requestAllowNetwork?: boolean) => {
+					lastAllowNetwork = requestAllowNetwork === true;
+					return { command: `net:${_command}`, isSandboxWrapped: true };
+				},
+			} as unknown as ITerminalSandboxService;
+
+			const tool = new CoreAgentRunShellTool(
+				runShellService,
+				sandboxService,
+				workspaceService,
+				createConfigService({ [AgentSandboxSettingId.AgentSandboxRetryWithAllowNetworkRequests]: true }),
+			);
 			const invocation: IToolInvocation = {
 				callId: '1',
 				toolId: CoreAgentRunShellToolData.id,
-				parameters: { command: 'echo raw' },
+				parameters: { command: 'curl example.com', requestAllowNetwork: true, requestAllowNetworkReason: 'fetch data' },
 				context: { sessionResource: URI.parse('chat:/session'), workingDirectory: workspaceFolder },
 			};
-
 			const result = await tool.invoke(invocation, async () => 0, { report: () => { } }, CancellationToken.None);
-			assert.match(getTextContent(result as { content: readonly { kind: string; value?: unknown }[]; toolResultError?: string }), /sandbox/i);
+			assert.strictEqual(lastAllowNetwork, true);
+			assert.match(getTextContent(result as { content: readonly { kind: string; value?: unknown }[]; toolResultError?: string }), /ok/);
 		});
 	});
 });

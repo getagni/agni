@@ -1,4 +1,5 @@
-import { ChatMessageRole, IChatMessage } from '../../../chat/common/languageModels.js';
+import { ChatMessageRole } from '../../../chat/common/languageModelRoles.js';
+import type { IChatMessage } from '../../../chat/common/languageModels.js';
 import { CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS } from '../coreAgentConstants.js';
 import { CoreAgentMissionController } from './coreAgentMissionController.js';
 

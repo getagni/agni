@@ -19,8 +19,9 @@ import { IChatPlanApprovalAction, IChatPlanReviewResult, IChatService } from '..
 import { IChatRequestModel } from '../../model/chatModel.js';
 import { ChatPlanReviewData } from '../../model/chatProgressTypes/chatPlanReviewData.js';
 import { CountTokensCallback, IPreparedToolInvocation, IToolData, IToolImpl, IToolInvocation, IToolInvocationPreparationContext, IToolResult, ToolDataSource, ToolProgress } from '../languageModelToolsService.js';
+import { ReviewPlanToolId } from './toolIds.js';
 
-export const ReviewPlanToolId = 'vscode_reviewPlan';
+export { ReviewPlanToolId } from './toolIds.js';
 
 export interface IReviewPlanParams {
 	readonly title?: string;

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { SKILL_FILENAME } from './promptFileNames.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { basename, dirname } from '../../../../../../base/common/resources.js';
 import { PromptFileSource, PromptsType } from '../promptTypes.js';
@@ -32,7 +33,7 @@ export const AGENT_FILE_EXTENSION = '.agent.md';
 /**
  * Skill file name (case insensitive).
  */
-export const SKILL_FILENAME = 'SKILL.md';
+export { SKILL_FILENAME } from './promptFileNames.js';
 
 /**
  * Check if a filename is a skill file (case insensitive).
@@ -49,7 +50,7 @@ export const VALID_SKILL_NAME_REGEX = /^[a-z0-9-]+$/;
 /**
  * AGENT file name
  */
-export const AGENT_MD_FILENAME = 'AGENTS.md';
+export { AGENT_MD_FILENAME } from './promptFileNames.js';
 
 /**
  * Claude file name.

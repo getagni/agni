@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { ChatMessageRole } from './languageModelRoles.js';
 import { SequencerByKey, timeout } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
@@ -100,11 +101,7 @@ export function getByokProviderTelemetryName(vendor: string | undefined, extensi
 	return THIRD_PARTY_PROVIDER_TELEMETRY_NAME;
 }
 
-export const enum ChatMessageRole {
-	System,
-	User,
-	Assistant,
-}
+export { ChatMessageRole } from './languageModelRoles.js';
 
 export enum LanguageModelPartAudience {
 	Assistant = 0,

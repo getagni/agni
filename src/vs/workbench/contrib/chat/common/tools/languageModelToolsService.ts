@@ -28,7 +28,7 @@ import { IVariableReference } from '../chatModes.js';
 import { ConfirmedReason, IChatAgentFeedbackReviewConfirmationData, IChatExtensionsContent, IChatModifiedFilesConfirmationData, IChatSearchToolInvocationData, IChatSessionCreatedData, IChatSimpleToolInvocationData, IChatSubagentToolInvocationData, IChatTodoListContent, IChatToolInputInvocationData, IChatToolInvocation, type IChatTerminalToolInvocationData } from '../chatService/chatService.js';
 import { ILanguageModelChatMetadata, LanguageModelPartAudience } from '../languageModels.js';
 import { UserSelectedTools } from '../participants/chatAgents.js';
-import { PromptElementJSON, stringifyPromptElementJSON } from './promptTsxTypes.js';
+import { stringifyPromptTsxPart } from './toolResultSerialization.js';
 
 /**
  * Selector for matching language models by vendor, family, version, or id.
@@ -283,10 +283,7 @@ export interface IToolResultOutputDetails {
 	readonly output: { type: 'data'; mimeType: string; value: VSBuffer };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function isToolResultInputOutputDetails(obj: any): obj is IToolResultInputOutputDetails {
-	return typeof obj === 'object' && typeof obj?.input === 'string' && (typeof obj?.output === 'string' || Array.isArray(obj?.output));
-}
+export { isToolResultInputOutputDetails } from './toolResultSerialization.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function isToolResultOutputDetails(obj: any): obj is IToolResultOutputDetails {
@@ -325,9 +322,7 @@ export interface IToolResultPromptTsxPart {
 	value: unknown;
 }
 
-export function stringifyPromptTsxPart(part: IToolResultPromptTsxPart): string {
-	return stringifyPromptElementJSON(part.value as PromptElementJSON);
-}
+export { stringifyPromptTsxPart } from './toolResultSerialization.js';
 
 export interface IToolResultTextPart {
 	kind: 'text';

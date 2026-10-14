@@ -24,8 +24,9 @@ import { IChatTodo, IChatTodoListService } from '../chatTodoListService.js';
 import { localize } from '../../../../../../nls.js';
 import { MarkdownString } from '../../../../../../base/common/htmlContent.js';
 import { URI } from '../../../../../../base/common/uri.js';
+import { ManageTodoListToolToolId } from './toolIds.js';
 
-export const ManageTodoListToolToolId = 'manage_todo_list';
+export { ManageTodoListToolToolId } from './toolIds.js';
 
 export function createManageTodoListToolData(): IToolData {
 	const inputSchema: IJSONSchema & { properties: IJSONSchemaMap } = {

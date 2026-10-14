@@ -8,7 +8,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { env } from '../../../../../../base/common/process.js';
 import { IWorkspaceContextService, IWorkspaceFolder } from '../../../../../../platform/workspace/common/workspace.js';
 
-export const CORE_AGENT_IDENTITY = 'You are Core Agent, an expert coding assistant integrated into VS Code.';
+export const CORE_AGENT_IDENTITY = 'You are Core Agent, an expert coding assistant.';
 
 /** Separates cacheable static instructions from per-session dynamic context. */
 export const CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY = '--- session context ---';

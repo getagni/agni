@@ -4,17 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IJSONSchema } from '../../../../base/common/jsonSchema.js';
-import { ChatMessageRole, IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
-import { AskQuestionsToolId } from '../../chat/common/tools/builtinTools/askQuestionsTool.js';
-import { ManageTodoListToolToolId } from '../../chat/common/tools/builtinTools/manageTodoListTool.js';
-import { ReviewPlanToolId } from '../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { TaskCompleteToolId } from '../../chat/common/tools/builtinTools/taskCompleteTool.js';
-import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
-import { ICoreAgentProviderProfile } from './coreAgentProviderProfile.js';
+import { ChatMessageRole } from '../../chat/common/languageModelRoles.js';
+import type { IChatMessage, IChatMessageToolResultPart, IChatResponseToolUsePart } from '../../chat/common/languageModels.js';
+import { AskQuestionsToolId, ManageTodoListToolToolId, ReviewPlanToolId, TaskCompleteToolId } from '../../chat/common/tools/builtinTools/toolIds.js';
 import { CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
+import { ICoreAgentProviderProfile } from './coreAgentProviderProfile.js';
+import { type OpenAiToolCall, parseToolCalls } from './coreAgentToolCallParser.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
 
-export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallParser.js';
 export {
 	applySseToolCallsFromDataLine,
 	extractToolCallArguments,
@@ -24,8 +21,9 @@ export {
 	parseToolCalls,
 	replaySseToolCalls,
 	serializeToolCallArguments,
-	synthesizeToolCallId,
+	synthesizeToolCallId
 } from './coreAgentToolCallParser.js';
+export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallParser.js';
 
 export interface OpenAiChatMessage {
 	role: 'system' | 'user' | 'assistant' | 'tool';

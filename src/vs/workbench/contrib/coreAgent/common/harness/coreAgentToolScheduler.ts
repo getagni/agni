@@ -1,9 +1,5 @@
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
-import { AskQuestionsToolId } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
-import { ManageTodoListToolToolId } from '../../../chat/common/tools/builtinTools/manageTodoListTool.js';
-import { ReviewPlanToolId } from '../../../chat/common/tools/builtinTools/reviewPlanTool.js';
-import { RunSubagentTool } from '../../../chat/common/tools/builtinTools/runSubagentTool.js';
-import { TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/taskCompleteTool.js';
+import { AskQuestionsToolId, ManageTodoListToolToolId, ReviewPlanToolId, RunSubagentToolId, TaskCompleteToolId } from '../../../chat/common/tools/builtinTools/toolIds.js';
 import { CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_RUN_SUBAGENT_TOOL_ID, CORE_AGENT_SHELL_JOB_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 
 export enum CoreAgentToolKind {
@@ -47,7 +43,7 @@ export function classifyCoreAgentTool(nameOrId: string): CoreAgentToolKind {
 			return CoreAgentToolKind.Interactive;
 		case CORE_AGENT_RUN_SUBAGENT_TOOL_ID:
 		case CORE_AGENT_SHELL_JOB_TOOL_ID:
-		case RunSubagentTool.Id:
+		case RunSubagentToolId:
 		case CORE_AGENT_TOOL_OPENAI_NAMES.runSubagent:
 		case CORE_AGENT_TOOL_OPENAI_NAMES.runShellJob:
 			return CoreAgentToolKind.LongRunning;

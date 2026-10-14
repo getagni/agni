@@ -44,9 +44,9 @@ export class CoreAgentWorkspaceDiscoveryCache {
 	}
 
 	async loadAgents(
-		fileService: IFileService,
+		fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 		folders: readonly IWorkspaceFolder[],
-		logService: ILogService,
+		logService: Pick<ILogService, 'warn'>,
 		token: CancellationToken,
 	): Promise<IWorkspaceAgentsMdEntry[]> {
 		const agentsVersion = await this._folderVersion(fileService, folders, 'AGENTS.md');
@@ -63,9 +63,9 @@ export class CoreAgentWorkspaceDiscoveryCache {
 	}
 
 	async loadSkills(
-		fileService: IFileService,
+		fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 		folders: readonly IWorkspaceFolder[],
-		logService: ILogService,
+		logService: Pick<ILogService, 'warn'>,
 		token: CancellationToken,
 	): Promise<IWorkspaceSkillIndexEntry[]> {
 		const version = await this._folderVersion(fileService, folders, '.agents/skills');
@@ -78,9 +78,9 @@ export class CoreAgentWorkspaceDiscoveryCache {
 	}
 
 	async loadSections(
-		fileService: IFileService,
+		fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 		folders: readonly IWorkspaceFolder[],
-		logService: ILogService,
+		logService: Pick<ILogService, 'warn'>,
 		token: CancellationToken,
 	): Promise<{ agentsMdSection?: string; skillsIndexSection?: string; skills: readonly IWorkspaceSkillIndexEntry[] }> {
 		const [agents, skills] = await Promise.all([
@@ -95,7 +95,7 @@ export class CoreAgentWorkspaceDiscoveryCache {
 	}
 
 	private async _folderVersion(
-		fileService: IFileService,
+		fileService: Pick<IFileService, 'readFile' | 'stat' | 'resolve'>,
 		folders: readonly IWorkspaceFolder[],
 		relativePath: string,
 	): Promise<string> {

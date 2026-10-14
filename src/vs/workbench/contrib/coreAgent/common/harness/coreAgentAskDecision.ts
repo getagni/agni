@@ -1,4 +1,4 @@
-import { AUTOPILOT_ASK_USER_RESPONSE } from '../../../chat/common/tools/builtinTools/askQuestionsTool.js';
+import { AUTOPILOT_ASK_USER_RESPONSE } from '../../../chat/common/tools/builtinTools/toolIds.js';
 
 export type CoreAgentAskDecision = 'stop' | 'continue';
 
