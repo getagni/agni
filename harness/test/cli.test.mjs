@@ -16,7 +16,7 @@ async function fixture(t, handler) {
 	const server = createServer(async (req, res) => {
 		let body = '';
 		for await (const chunk of req) { body += chunk; }
-		const parsed = JSON.parse(body);
+		const parsed = body ? JSON.parse(body) : undefined;
 		requests.push({ path: req.url, body: parsed });
 		try { await handler(req.url, parsed, res); }
 		catch (error) { res.writeHead(500); res.end(String(error)); }
@@ -27,7 +27,7 @@ async function fixture(t, handler) {
 	return { cwd, requests, url };
 }
 function launch(cwd, args, env = {}) {
-	const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_)/.test(key)));
+	const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_SEARXNG_URL$|FIRECRAWL_)/.test(key)));
 	const child = spawn(process.execPath, [cli, ...args], { cwd, env: { ...cleanEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
 	let stdout = '', stderr = '';
 	child.stdout.on('data', data => { stdout += data; });
@@ -98,7 +98,57 @@ test('read-only mode rejects unadvertised edits', async t => {
 	const result = await launch(f.cwd, ['--read-only', '--prompt', 'What is in this file?'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'hello');
-	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file']);
+	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file', 'web_fetch', 'web_search']);
+});
+
+test('read-only agent searches the web through a configured SearXNG instance', async t => {
+	let turns = 0;
+	const f = await fixture(t, (path, _body, res) => {
+		if (path.startsWith('/search?')) {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({ results: [{ title: 'Release notes', url: 'https://example.org/releases', content: 'Current release details' }] }));
+			return;
+		}
+		json(res, turns++ === 0 ? { tool_calls: [call('web_search', { query: 'latest release', provider: 'searxng' })] } : { content: 'Found release notes.' });
+	});
+	const result = await launch(f.cwd, ['--read-only', '--prompt', 'Find release notes'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', CORE_AGENT_SEARXNG_URL: f.url,
+	}).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.match(result.stdout, /Found release notes/);
+	assert.equal(f.requests.filter(request => request.path.startsWith('/search?')).length, 1);
+	const toolResult = f.requests.filter(request => request.path === '/chat')[1].body.messages.find(message => message.role === 'tool');
+	assert.equal(JSON.parse(toolResult.content).results[0].url, 'https://example.org/releases');
+});
+
+test('read-only agent searches and reads a page through Firecrawl', async t => {
+	let turns = 0;
+	const f = await fixture(t, (path, _body, res) => {
+		if (path === '/v2/search') {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({ success: true, data: { web: [{ title: 'Release notes', url: 'https://example.org/releases', description: 'Latest release' }] } }));
+			return;
+		}
+		if (path === '/v2/scrape') {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({ success: true, data: { markdown: '# Release notes\nThe new version is available.', metadata: { title: 'Release notes' } } }));
+			return;
+		}
+		const message = turns++ === 0 ? { tool_calls: [call('web_search', { query: 'latest release' })] }
+			: turns === 2 ? { tool_calls: [call('web_fetch', { url: 'https://example.org/releases' }, 'call-2')] }
+				: { content: 'The new version is available.' };
+		json(res, message);
+	});
+	const result = await launch(f.cwd, ['--read-only', '--prompt', 'Find and read release notes'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', FIRECRAWL_API_URL: f.url,
+	}).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.match(result.stdout, /The new version is available/);
+	assert.equal(f.requests.filter(request => request.path === '/v2/search').length, 1);
+	assert.equal(f.requests.filter(request => request.path === '/v2/scrape').length, 1);
+	const toolResults = f.requests.filter(request => request.path === '/chat').flatMap(request => request.body.messages.filter(message => message.role === 'tool'));
+	assert.ok(toolResults.some(message => JSON.parse(message.content).results?.[0]?.url === 'https://example.org/releases'));
+	assert.ok(toolResults.some(message => JSON.parse(message.content).markdown?.includes('new version')));
 });
 
 test('SIGTERM cancels an outstanding model request', async t => {

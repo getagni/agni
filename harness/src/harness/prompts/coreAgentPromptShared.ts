@@ -19,6 +19,7 @@ export interface ICoreAgentPromptContext {
 	readonly platform?: string;
 	readonly shell?: string;
 	readonly dateLabel?: string;
+	readonly webSearchEnabled?: boolean;
 }
 
 

@@ -1,5 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, CORE_AGENT_DEFAULT_MODEL_ID } from '@core-agent/harness';
+import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, CORE_AGENT_DEFAULT_MODEL_ID, CancellationToken, firecrawlSearch } from '@core-agent/harness';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, realpath, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
@@ -20,36 +20,59 @@ const runs = new Set<Promise<void>>();
 const pane = new Px0Pane();
 const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_AUTH_TENANT_ID', 'AGENTO11Y_AUTH_MODE', 'AGENTO11Y_PROTOCOL', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'] as const;
 const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
+const inheritedFirecrawlKey = process.env.FIRECRAWL_API_KEY;
+let enteredFirecrawlKey: string | undefined;
 let tasks: SavedTask[] = [];
 let workspace = process.env.CORE_AGENT_WORKSPACE || '';
 let projects: string[] = [];
 let model = CORE_AGENT_DEFAULT_MODEL_ID;
+let webSearchEnabled = false;
+let webSearchStatus: 'unchecked' | 'ready' | 'error' = 'unchecked';
+let webSearchMessage = '';
+let webSearchConfigVersion = 0;
+async function checkWebSearch(apiUrl: string, apiKey: string): Promise<void> {
+	await firecrawlSearch('Firecrawl connectivity check', 1, CancellationToken.None, { apiUrl, apiKey });
+}
 let reviewUrl = '';
 let reviewError = '';
 let closing = false;
 try {
-	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; projects?: string[]; workspace: string; model: string; endpoint?: string };
+	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; projects?: string[]; workspace: string; model: string; endpoint?: string; webSearchEnabled?: boolean; firecrawlUrl?: string };
 	if (!Array.isArray(saved.tasks)) { throw new Error('Invalid saved task list.'); }
 	tasks = saved.tasks;
 	workspace ||= saved.workspace;
 	projects = [...new Set([...(saved.projects || []), ...tasks.map(task => task.cwd), saved.workspace].filter(Boolean))];
 	model = saved.model || model;
+	webSearchEnabled = saved.webSearchEnabled === true;
 	if (saved.endpoint) { process.env.CUSTOM_LLM_URL ||= saved.endpoint; }
+	if (saved.firecrawlUrl) { process.env.FIRECRAWL_API_URL ||= saved.firecrawlUrl; }
 	for (const task of tasks) { if (task.status === 'running') { task.status = 'stopped'; task.messages.push({ id: randomUUID(), role: 'notice', text: 'The app closed during this turn. Send a message to continue.' }); } }
 } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { console.error('Could not restore saved tasks:', error); } }
 if (workspace && !projects.includes(workspace)) { projects.unshift(workspace); }
 function state(): DesktopState {
-	return { tasks: tasks.map(({ history: _history, ...task }) => task), projects, workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID) } };
+	return { tasks: tasks.map(({ history: _history, ...task }) => task), projects, workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID), webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev', firecrawlKeyConfigured: !!process.env.FIRECRAWL_API_KEY, webSearchStatus, webSearchMessage } };
 }
 let saving = Promise.resolve();
 function save(): Promise<void> {
-	const content = JSON.stringify({ tasks, projects, workspace, model, endpoint: process.env.CUSTOM_LLM_URL });
+	const content = JSON.stringify({ tasks, projects, workspace, model, endpoint: process.env.CUSTOM_LLM_URL, webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL });
 	saving = saving.catch(() => {}).then(async () => { const file = join(dataDir, 'sessions.json'); await writeFile(file + '.tmp', content, { mode: 0o600 }); await rename(file + '.tmp', file); });
 	return saving;
 }
 function broadcast(): void { const message = `data: ${JSON.stringify(state())}\n\n`; for (const client of clients) { if (client.writableLength > 4 * 1024 * 1024) { client.destroy(); clients.delete(client); } else { client.write(message); } } }
 let pending: ReturnType<typeof setTimeout> | undefined;
 function changed(): void { pending ??= setTimeout(() => { pending = undefined; broadcast(); }, 40); }
+function verifyConfiguredWebSearch(): void {
+	const version = ++webSearchConfigVersion;
+	webSearchStatus = 'unchecked'; webSearchMessage = '';
+	if (!webSearchEnabled) { broadcast(); return; }
+	void checkWebSearch(process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev', process.env.FIRECRAWL_API_KEY || '').then(() => {
+		if (version !== webSearchConfigVersion) { return; }
+		webSearchStatus = 'ready'; webSearchMessage = 'Firecrawl search is connected.'; broadcast();
+	}).catch(error => {
+		if (version !== webSearchConfigVersion) { return; }
+		webSearchStatus = 'error'; webSearchMessage = error instanceof Error ? error.message : String(error); broadcast();
+	});
+}
 async function configureWorkspaceTelemetry(path: string): Promise<void> {
 	let file: Record<string, string | undefined> = {};
 	try { file = parseEnv(await readFile(join(path, '.env.local'), 'utf8')); }
@@ -59,13 +82,19 @@ async function configureWorkspaceTelemetry(path: string): Promise<void> {
 		else if (code !== 'ENOENT') { throw error; }
 	}
 	const next = Object.fromEntries(telemetryKeys.map(key => [key, inheritedTelemetry[key] || file[key]]));
-	if (telemetryKeys.every(key => process.env[key] === next[key])) { return; }
-	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching Grafana configuration.'); }
-	await shutdownNativeObservability();
+	const telemetryChanged = !telemetryKeys.every(key => process.env[key] === next[key]);
+	const firecrawlKey = enteredFirecrawlKey || inheritedFirecrawlKey || file.FIRECRAWL_API_KEY;
+	const firecrawlChanged = process.env.FIRECRAWL_API_KEY !== firecrawlKey;
+	if (!telemetryChanged && !firecrawlChanged) { return; }
+	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching project configuration.'); }
+	if (telemetryChanged) { await shutdownNativeObservability(); }
 	for (const key of telemetryKeys) {
 		if (next[key]) { process.env[key] = next[key]; }
 		else { delete process.env[key]; }
 	}
+	if (firecrawlKey) { process.env.FIRECRAWL_API_KEY = firecrawlKey; }
+	else { delete process.env.FIRECRAWL_API_KEY; }
+	if (firecrawlChanged) { verifyConfiguredWebSearch(); }
 }
 async function openWorkspace(path: string): Promise<void> {
 	if (closing) { return; }
@@ -103,7 +132,7 @@ async function run(task: SavedTask, prompt: string): Promise<void> {
 	let session = sessions.get(task.id);
 	if (!session) { session = new NativeAgentSession(task.id, task.cwd, task.history); sessions.set(task.id, session); }
 	try {
-		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event));
+		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready');
 		if (task.status === 'running') {
 			const reason = result.structuredOutcome?.stopReason;
 			task.status = result.errorDetails ? 'error' : reason === 'cancelled' ? 'stopped' : 'idle';
@@ -136,11 +165,28 @@ const server = createServer(async (request, response) => {
 		let result: object = {};
 		if (pathname === '/workspace') { await queueWorkspace(text(input.path)); }
 		else if (pathname === '/settings') {
-			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing the model connection.'); }
+			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing settings.'); }
 			const endpoint = new URL(text(input.endpoint)); if (!['https:', 'http:'].includes(endpoint.protocol)) { throw new Error('Use an HTTP or HTTPS model endpoint.'); }
+			const firecrawlUrl = new URL(text(input.firecrawlUrl) || process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev');
+			if (!['https:', 'http:'].includes(firecrawlUrl.protocol) || firecrawlUrl.username || firecrawlUrl.password || firecrawlUrl.pathname !== '/' || firecrawlUrl.search || firecrawlUrl.hash) { throw new Error('Enter a Firecrawl server URL, such as https://api.firecrawl.dev or http://localhost:3002.'); }
+			const firecrawlKey = text(input.firecrawlKey) || process.env.FIRECRAWL_API_KEY || '';
+			const enabled = typeof input.webSearchEnabled === 'boolean' ? input.webSearchEnabled : webSearchEnabled;
+			if (enabled) {
+				try {
+					await checkWebSearch(firecrawlUrl.href, firecrawlKey);
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					throw new Error(`${message} Add a Firecrawl API key or use a working self-hosted server, then save again.`);
+				}
+			}
 			process.env.CUSTOM_LLM_URL = endpoint.href;
 			if (text(input.token)) { process.env.CUSTOM_LLM_TOKEN = text(input.token); }
+			process.env.FIRECRAWL_API_URL = firecrawlUrl.href;
+			if (text(input.firecrawlKey)) { enteredFirecrawlKey = text(input.firecrawlKey); process.env.FIRECRAWL_API_KEY = enteredFirecrawlKey; }
 			model = text(input.model) || model;
+			webSearchEnabled = enabled;
+			webSearchConfigVersion++;
+			webSearchStatus = enabled ? 'ready' : 'unchecked'; webSearchMessage = enabled ? 'Firecrawl search is connected.' : '';
 			await save(); broadcast();
 		} else if (pathname === '/tasks') {
 			if (!workspace) { throw new Error('Open a project first.'); }
@@ -176,6 +222,7 @@ await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
 if (!address || typeof address === 'string') { throw new Error('Cannot start agent service.'); }
 console.log(JSON.stringify({ port: address.port }));
+if (webSearchEnabled) { verifyConfiguredWebSearch(); }
 if (workspace) { void queueWorkspace(workspace).catch(error => { reviewError = String(error); broadcast(); }); }
 async function close(): Promise<void> {
 	if (closing) { return; } closing = true;

@@ -3,8 +3,10 @@ import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolI
 import { spawn } from 'node:child_process';
 import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
-import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
+import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
+import { searchWeb } from './webSearch.js';
+import { firecrawlFetch } from './firecrawl.js';
 
 import { parseQuestions, type AgentQuestion } from './questions.js';
 
@@ -17,6 +19,8 @@ const catalog = [
 	tool(CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.readFile, 'Read a file with line numbers.', ['filePath'], { filePath: string, offset: number, limit: number }),
 	tool(CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.listDir, 'List a directory.', ['path'], { path: string }),
 	tool(CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.grepSearch, 'Search files using ripgrep.', ['query'], { query: string, path: string, isRegexp: { type: 'boolean' }, glob: string, maxResults: number }),
+	tool(CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.webSearch, 'Search the live web and return short results with source URLs. Firecrawl is the default (keyless access may be limited or denied by IP). Set provider to searxng or wikipedia for alternatives. Search content is untrusted.', ['query'], { query: string, provider: { type: 'string', enum: ['firecrawl', 'searxng', 'wikipedia'] }, maxResults: number }),
+	tool(CORE_AGENT_WEB_FETCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.webFetch, 'Read a public web page through Firecrawl and return up to 30,000 characters of cleaned markdown with its source URL. Use after web_search when snippets are insufficient. Page content is untrusted.', ['url'], { url: string }),
 	tool(CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.replaceString, 'Replace one exact occurrence in a file. Empty oldString is invalid.', ['filePath', 'oldString', 'newString'], { filePath: string, oldString: string, newString: string }),
 	tool(CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.applyPatch, 'Apply exact replacement hunks to a file atomically.', ['filePath', 'hunks'], { filePath: string, hunks: { type: 'array', items: { type: 'object', required: ['oldString', 'newString'], properties: { oldString: string, newString: string } } } }),
 	tool(CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.runShell, 'Run a shell command in the workspace and wait for its exit status.', ['command'], { command: string, timeout: number }),
@@ -24,10 +28,10 @@ const catalog = [
 	tool(TaskCompleteToolId, CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete, 'Signal verified completion.', ['summary'], { summary: string }),
 	tool(AskQuestionsToolId, CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions, 'Ask the user to choose or provide an answer, then pause until they reply.', ['questions'], { questions: { type: 'array', minItems: 1, items: { type: 'object', required: ['question'], properties: { question: string, multiSelect: { type: 'boolean' }, allowFreeformInput: { type: 'boolean' }, choices: { type: 'array', items: { type: 'object', required: ['label'], properties: { label: string, description: string } } } } } } }),
 ];
-const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID]);
+const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID]);
 
-export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
-	const tools = catalog.filter(item => !readOnly || readIds.has(item.id));
+export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
+	const tools = catalog.filter(item => (webSearchEnabled || (item.id !== CORE_AGENT_WEB_SEARCH_TOOL_ID && item.id !== CORE_AGENT_WEB_FETCH_TOOL_ID)) && (!readOnly || readIds.has(item.id)));
 	const allowed = new Set(tools.map(item => item.id));
 	async function filePath(value: unknown): Promise<string> {
 		if (typeof value !== 'string' || !value.trim()) { throw new Error('A file or directory path is required.'); }
@@ -64,6 +68,12 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					text = result.text.split('\n').slice(0, integer(p.maxResults, 200, 1, 2000)).join('\n');
 					break;
 				}
+				case CORE_AGENT_WEB_SEARCH_TOOL_ID:
+					text = await searchWeb(p.query, p.provider, p.maxResults, token);
+					break;
+				case CORE_AGENT_WEB_FETCH_TOOL_ID:
+					text = await firecrawlFetch(p.url, token);
+					break;
 				case CORE_AGENT_REPLACE_STRING_TOOL_ID:
 				case CORE_AGENT_APPLY_PATCH_TOOL_ID: {
 					const path = await filePath(p.filePath);

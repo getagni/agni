@@ -12,3 +12,4 @@ export { CORE_AGENT_DEFAULT_MODEL_ID, resolveCoreAgentApiModelId } from './envir
 export { buildChatTitleMessages, CORE_AGENT_TITLE_MODEL_ID, normalizeChatTitle } from './coreAgentChatTitle.js';
 export { authorizationHeader, buildChatCompletionsRequestBody, extractTextFromChatCompletionJson } from './openAiChatCompletions.js';
 export { resolveCoreAgentProviderProfile } from './coreAgentProviderProfiles.js';
+export { firecrawlSearch } from './firecrawl.js';

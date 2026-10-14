@@ -62,7 +62,7 @@ For an agent that only reads, searches, and lists files:
 px0 -agent 'core-agent --read-only --prompt {prompt}' /path/to/repo
 ```
 
-The native tools include line-based reads, ripgrep, directory listing, exact string
+The native tools include line-based reads, ripgrep, directory listing, internet search, exact string
 replacement, replacement hunks, shell commands, milestones, completion, and questions.
 Questions end the turn so the user can answer in px0. Shell commands run with the
 launching user's permissions, with bounded output, timeouts, and process-group
@@ -70,6 +70,15 @@ cancellation on Unix. File tools enforce workspace paths, including symlinks.
 The native host does not start VS Code's terminal, editor, syntax-tree indexer,
 background shell-job service, or subagent service. AGENTS.md includes and workspace
 skill discovery use the package-owned implementation.
+
+`web_search` uses Firecrawl's live web search by default. Keyless access is
+subject to IP limits and may be refused for VPN or proxy IPs. `web_fetch` reads a selected public
+page through Firecrawl and returns up to 30,000 characters of cleaned markdown.
+Set `FIRECRAWL_API_KEY` for higher limits, or `FIRECRAWL_API_URL` for a self-hosted
+instance (an API key is optional there). The model can explicitly select
+`searxng` when `CORE_AGENT_SEARXNG_URL` points to an instance with JSON output,
+or `wikipedia` for an encyclopedia search. Search queries and fetched URLs are
+sent to the selected provider; returned web content is untrusted.
 
 ## Grafana
 

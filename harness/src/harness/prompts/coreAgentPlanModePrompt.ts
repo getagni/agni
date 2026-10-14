@@ -39,7 +39,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 			buildWorkspaceSkillsSection(),
 			buildMissionSection(CoreAgentHarnessMode.Plan),
 			buildDoingTasksSection({ allowEdits: false, allowTerminal: false }),
-			buildToolUseSection({ mode: 'plan' }),
+			buildToolUseSection({ mode: 'plan', webSearchEnabled: context.webSearchEnabled }),
 			buildOutputEfficiencySection(),
 			buildPlanOutputSection(),
 			'You are in Plan mode. Research the codebase and produce a detailed markdown implementation plan.',

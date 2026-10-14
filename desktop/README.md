@@ -12,7 +12,7 @@ From this repository:
 open "desktop/src-tauri/target/release/bundle/macos/Core Agent.app"
 ```
 
-Click **Open Project** to add a folder. Opened projects and their tasks appear in the sidebar, which can be hidden from the header. Use **Settings** to enter your complete OpenAI-compatible chat completions endpoint, API token, and default model ID. Choose a model from the composer dropdown for each task; additional model IDs entered in Settings also appear there. **Agent** mode can edit files and run shell commands; **Read Only** exposes file reading, listing, search, and questions. Use the stop button to cancel. Projects, tasks, and conversation context are restored after restarting the app. API tokens stay in memory and must be entered again after quitting.
+Click **Open Project** to add a folder. Opened projects and their tasks appear in the sidebar, which can be hidden from the header. Use **Settings** to enter your complete OpenAI-compatible chat completions endpoint, API token, and default model ID. Choose a model from the composer dropdown for each task; additional model IDs entered in Settings also appear there. **Agent** mode can edit files and run shell commands; **Read Only** exposes file reading, listing, web search, and questions. Use the stop button to cancel. Projects, tasks, and conversation context are restored after restarting the app. API tokens stay in memory and must be entered again after quitting.
 
 Opening a project also loads its `AGENTO11Y_*` and `OTEL_EXPORTER_OTLP_*` settings from `<project>/.env.local`. Variables already present in the app's environment take precedence. Switching projects changes the telemetry configuration after any active task finishes. The Settings dialog shows whether Grafana is configured for the current project; it does not show or save the telemetry token.
 
@@ -28,6 +28,17 @@ CORE_AGENT_WORKSPACE="$PWD" \
 ```
 
 The app accepts `CUSTOM_LLM_URL` (complete chat completions URL), `CUSTOM_LLM_TOKEN`, and the existing `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, `AGENTO11Y_AUTH_TENANT_ID`, and optional `OTEL_EXPORTER_OTLP_ENDPOINT` variables. Set the model in Settings. Finder launches do not inherit terminal exports, but opening this repository loads its existing `.env.local` telemetry settings.
+
+Web search and page reading are off by default in the desktop app. Turn on
+**Enable web search** in Settings, then enter a Firecrawl API key if Cloud
+rejects keyless access, or enter the URL of a self-hosted Firecrawl server.
+Saving tests search before enabling the tools. The server URL and enabled
+preference persist across restarts; the API key stays in memory and must be
+entered again after quitting. `FIRECRAWL_API_KEY` and `FIRECRAWL_API_URL` in
+the launching environment are also supported. The opened project's `.env.local`
+can supply `FIRECRAWL_API_KEY`; an inherited or Settings key takes precedence.
+SearXNG and Wikipedia remain
+selectable search alternatives. Finder launches do not inherit terminal exports.
 
 Instrumentation remains in the shared CoreAgentHarness exporter, using the existing `@grafana/agento11y-core` payload types. It exports generations, workflow steps, traces, and metrics, with response IDs, model IDs, token usage, and agent version. Desktop sessions retain a stable conversation ID across turns. Exporting is initialized only when configured, and flushed when quitting. Tests verify payloads against a local receiver; a live Grafana stack has not been verified here. This repository's harness uses its existing OpenAI-compatible transport, not Vercel's AI SDK.
 

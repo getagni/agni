@@ -49,7 +49,7 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildBiasToActionSection(),
 			buildActionsWithCareSection(),
 			buildAvoidDestructiveActionsSection(),
-			buildToolUseSection({ mode: 'agent' }),
+			buildToolUseSection({ mode: 'agent', webSearchEnabled: context.webSearchEnabled }),
 			buildOutputEfficiencySection({ maxWordsBetweenTools: 50 }),
 			AGENT_MODE_BEHAVIOR,
 			CORE_AGENT_TOOL_CALLING_INSTRUCTIONS,

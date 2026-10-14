@@ -8,6 +8,8 @@ export const CORE_AGENT_HELLO_AGENT_ID = 'core-agent.hello';
 
 export const CORE_AGENT_READ_FILE_TOOL_ID = 'coreAgent_readFile';
 export const CORE_AGENT_GREP_SEARCH_TOOL_ID = 'coreAgent_grepSearch';
+export const CORE_AGENT_WEB_SEARCH_TOOL_ID = 'coreAgent_webSearch';
+export const CORE_AGENT_WEB_FETCH_TOOL_ID = 'coreAgent_webFetch';
 export const CORE_AGENT_LIST_DIR_TOOL_ID = 'coreAgent_listDir';
 export const CORE_AGENT_REPLACE_STRING_TOOL_ID = 'coreAgent_replaceString';
 export const CORE_AGENT_RUN_SHELL_TOOL_ID = 'coreAgent_runShell';
@@ -19,6 +21,8 @@ export const CORE_AGENT_SHELL_JOB_TOOL_ID = 'coreAgent_runShellJob';
 export const CORE_AGENT_TOOL_OPENAI_NAMES = {
 	readFile: 'read_file',
 	grepSearch: 'grep_search',
+	webSearch: 'web_search',
+	webFetch: 'web_fetch',
 	listDir: 'list_dir',
 	replaceString: 'replace_string_in_file',
 	runShell: 'run_shell',

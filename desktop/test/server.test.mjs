@@ -12,7 +12,7 @@ const px0 = process.env.PX0_BINARY;
 const token = 'test-desktop-secret';
 async function waitFor(predicate) { for (let i = 0; i < 150; i++) { const result = await predicate(); if (result) { return result; } await new Promise(resolve => setTimeout(resolve, 30)); } throw new Error('Timed out'); }
 async function launch(dir, endpoint, inheritTelemetry = true) {
-	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_)/.test(key)));
+	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_|FIRECRAWL_)/.test(key)));
 	const telemetry = inheritTelemetry ? { AGENTO11Y_ENDPOINT: new URL(endpoint).origin, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test', OTEL_EXPORTER_OTLP_ENDPOINT: new URL(endpoint).origin } : {};
 	const child = spawn(process.env.CORE_AGENT_TEST_NODE || process.execPath, [runtime], { env: { ...clean, CORE_AGENT_DATA_DIR: dir, CORE_AGENT_DESKTOP_TOKEN: token, CORE_AGENT_PX0: px0 || '/missing-px0', CORE_AGENT_PARENT_PIPE: '1', CUSTOM_LLM_URL: endpoint, CUSTOM_LLM_TOKEN: 'test', ...telemetry }, stdio: ['pipe', 'pipe', 'pipe'] });
 	let stderr = ''; child.stderr.on('data', data => { stderr += data; });
@@ -122,6 +122,60 @@ test('multiple projects and task model choices survive restart', { timeout: 1000
 	assert.deepEqual(state.projects, [firstPath, secondPath]);
 	assert.equal(state.workspace, secondPath);
 	assert.equal(state.tasks.find(task => task.id === firstTask.id).model, 'openai/gpt-4o');
+	await app.stop();
+});
+
+test('web search setting persists and controls the tools offered to the agent', { timeout: 10000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-web-settings-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const requests = [];
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; }
+		const request = JSON.parse(body);
+		if (request.model !== 'openai/gpt-4o') { requests.push(request); }
+		res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'Done.' } }] }));
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const endpoint = `http://127.0.0.1:${model.address().port}/chat`;
+	const firecrawl = createServer((req, res) => {
+		if (req.url !== '/v2/search' || req.headers.authorization !== 'Bearer test-firecrawl-key') { res.writeHead(403).end('{}'); return; }
+		res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ success: true, data: { web: [{ title: 'Example', url: 'https://example.com' }] } }));
+	});
+	await new Promise(resolve => firecrawl.listen(0, '127.0.0.1', resolve));
+	t.after(() => { firecrawl.closeAllConnections(); firecrawl.close(); });
+	const firecrawlUrl = `http://127.0.0.1:${firecrawl.address().port}`;
+	let app = await launch(dir, endpoint, false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	const send = async prompt => { await app.api(`/tasks/${task.id}/send`, { prompt, readOnly: true }); await waitFor(async () => (await app.api('/state')).tasks[0].status !== 'running'); return requests.at(-1); };
+	assert.equal((await app.api('/state')).settings.webSearchEnabled, false);
+	const off = await send('Search the web');
+	assert.ok(!off.tools.some(tool => ['web_search', 'web_fetch'].includes(tool.function.name)));
+	assert.ok(!off.messages[0].content.includes('Use web_search'));
+	const rejected = await fetch(app.url + '/settings', { method: 'POST', headers: { 'x-core-agent-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, model: 'z-ai/glm-5.2', webSearchEnabled: true, firecrawlUrl }) });
+	assert.equal(rejected.status, 400);
+	assert.match((await rejected.json()).error, /API key/);
+	assert.equal((await app.api('/state')).settings.webSearchEnabled, false);
+	await app.api('/settings', { endpoint, model: 'z-ai/glm-5.2', webSearchEnabled: true, firecrawlUrl, firecrawlKey: 'test-firecrawl-key' });
+	assert.equal((await app.api('/state')).settings.webSearchEnabled, true);
+	assert.equal((await app.api('/state')).settings.webSearchStatus, 'ready');
+	const on = await send('Search again');
+	assert.ok(on.tools.some(tool => tool.function.name === 'web_search'));
+	assert.ok(on.tools.some(tool => tool.function.name === 'web_fetch'));
+	await app.stop();
+	app = await launch(dir, endpoint, false);
+	assert.equal((await app.api('/state')).settings.webSearchEnabled, true);
+	assert.equal((await app.api('/state')).settings.firecrawlKeyConfigured, false);
+	await waitFor(async () => (await app.api('/state')).settings.webSearchStatus === 'error');
+	const unavailable = await send('Search once more');
+	assert.ok(!unavailable.tools.some(tool => tool.function.name === 'web_search'));
+	await writeFile(join(dir, '.env.local'), 'FIRECRAWL_API_KEY=test-firecrawl-key\n');
+	await app.api('/workspace', { path: dir });
+	await waitFor(async () => (await app.api('/state')).settings.webSearchStatus === 'ready');
+	const restored = await send('Search after project configuration');
+	assert.ok(restored.tools.some(tool => tool.function.name === 'web_search'));
 	await app.stop();
 });
 
