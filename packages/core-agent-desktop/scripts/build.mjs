@@ -1,0 +1,31 @@
+// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+import { mkdir, copyFile, cp, chmod, access, rm, writeFile } from 'node:fs/promises';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+process.chdir(root);
+await rm('dist', { recursive: true, force: true });
+await rm('src-tauri/resources', { recursive: true, force: true });
+await mkdir('dist/ui', { recursive: true });
+await build({ entryPoints: ['src/app.ts'], bundle: true, format: 'esm', target: 'safari15', outfile: 'dist/ui/app.js', minify: true });
+await copyFile('src/index.html', 'dist/ui/index.html');
+await copyFile('src/style.css', 'dist/ui/style.css');
+const runtime = await build({ entryPoints: ['src/desktop-server.ts'], outdir: 'dist/runtime', bundle: true, splitting: true, format: 'esm', platform: 'node', target: 'node22', minify: true, tsconfig: './tsconfig.json', metafile: true });
+await writeFile('dist/metafile.json', JSON.stringify(runtime.metafile, null, 2));
+await writeFile('dist/runtime/package.json', '{"type":"module"}\n');
+await cp('licenses', 'src-tauri/resources/licenses', { recursive: true });
+await cp('dist/runtime', 'src-tauri/resources/runtime', { recursive: true });
+await mkdir('src-tauri/resources/bin', { recursive: true });
+const px0 = process.env.PX0_BINARY || resolve(root, '../../.build/core-agent-desktop/px0');
+try { await access(px0); } catch { throw new Error('Set PX0_BINARY to your px0 executable before building.'); }
+await copyFile(px0, 'src-tauri/resources/bin/px0');
+await copyFile(process.execPath, 'src-tauri/resources/bin/node');
+await chmod('src-tauri/resources/bin/px0', 0o755);
+await chmod('src-tauri/resources/bin/node', 0o755);
+const require = createRequire(import.meta.url);
+const rg = require('@vscode/ripgrep').rgPath;
+await copyFile(rg, 'src-tauri/resources/bin/rg');
+await chmod('src-tauri/resources/bin/rg', 0o755);
+console.log('Built desktop UI, agent service, and bundled runtimes.');

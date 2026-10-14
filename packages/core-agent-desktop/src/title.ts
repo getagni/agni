@@ -1,0 +1,14 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { buildChatTitleMessages, CORE_AGENT_TITLE_MODEL_ID, normalizeChatTitle, authorizationHeader, buildChatCompletionsRequestBody, extractTextFromChatCompletionJson, resolveCoreAgentProviderProfile, resolveCoreAgentApiModelId } from '@core-agent/harness';
+export async function requestTaskTitle(prompt: string): Promise<string | undefined> {
+	const url = process.env.CUSTOM_LLM_URL;
+	const token = process.env.CUSTOM_LLM_TOKEN;
+	if (!url || !token) { return undefined; }
+	const profile = resolveCoreAgentProviderProfile(CORE_AGENT_TITLE_MODEL_ID);
+	const response = await fetch(url, {
+		method: 'POST', headers: authorizationHeader(token), signal: AbortSignal.timeout(10000),
+		body: buildChatCompletionsRequestBody(resolveCoreAgentApiModelId(CORE_AGENT_TITLE_MODEL_ID, profile.id), buildChatTitleMessages(prompt), false, undefined, profile),
+	});
+	if (!response.ok) { throw new Error(`Title generation failed with HTTP ${response.status}`); }
+	return normalizeChatTitle(extractTextFromChatCompletionJson(await response.text()));
+}

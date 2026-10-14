@@ -1,0 +1,77 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { CancellationToken, AgentMessage, ResponsePart } from './contracts.js';
+import { CORE_AGENT_DEFAULT_PROVIDER_ORDER, resolveCoreAgentRequestProfile } from './coreAgentProviderProfiles.js';
+import { applySseToolCallsFromDataLine, authorizationHeader, buildChatCompletionsRequestBody, extractPartsFromChatCompletionJson, extractPartsFromSseDataLine, openAiToolCallsToChatParts, OpenAiStreamingToolCallAccumulator, toOpenAiMessages, type ICoreAgentLanguageModelRequestOptions } from './openAiChatCompletions.js';
+
+import type { ICoreAgentModelResult } from './harness/coreAgentAgento11y.js';
+
+type ICoreAgentModelResponse = { stream: AsyncIterable<ResponsePart>; result: Promise<ICoreAgentModelResult> };
+interface CompletionMetadata {
+	id?: string;
+	model?: string;
+	usage?: {
+		prompt_tokens?: number;
+		completion_tokens?: number;
+		total_tokens?: number;
+		prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+		completion_tokens_details?: { reasoning_tokens?: number };
+	};
+}
+
+export async function sendChatRequest(model: string, messages: AgentMessage[], options: ICoreAgentLanguageModelRequestOptions, token: CancellationToken): Promise<ICoreAgentModelResponse> {
+	const url = process.env.CUSTOM_LLM_URL;
+	const key = process.env.CUSTOM_LLM_TOKEN;
+	if (!url || !key) { throw new Error('Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN before running core-agent.'); }
+	const metadata: { responseId?: string; responseModel?: string; usage?: ICoreAgentModelResult['usage'] } = {};
+	const captureMetadata = (body: string) => {
+		const value = JSON.parse(body) as CompletionMetadata;
+		if (value.id) { metadata.responseId = value.id; }
+		if (value.model) { metadata.responseModel = value.model; }
+		if (value.usage) {
+			metadata.usage = { inputTokens: value.usage.prompt_tokens, outputTokens: value.usage.completion_tokens, totalTokens: value.usage.total_tokens, cacheReadInputTokens: value.usage.prompt_tokens_details?.cached_tokens, cacheWriteInputTokens: value.usage.prompt_tokens_details?.cache_write_tokens, reasoningTokens: value.usage.completion_tokens_details?.reasoning_tokens };
+		}
+	};
+	const controller = new AbortController();
+	const subscription = token.onCancellationRequested(() => controller.abort());
+	if (token.isCancellationRequested) { controller.abort(); }
+	async function* stream(): AsyncGenerator<ResponsePart> {
+		try {
+			const response = await fetch(url!, { method: 'POST', headers: authorizationHeader(key!), body: JSON.stringify({ ...JSON.parse(buildChatCompletionsRequestBody(model, toOpenAiMessages(messages), true, options, resolveCoreAgentRequestProfile(model, CORE_AGENT_DEFAULT_PROVIDER_ORDER))), stream_options: { include_usage: true } }), signal: controller.signal });
+			if (!response.ok) { throw new Error(`Model request failed: HTTP ${response.status}`); }
+			if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+				const body = await response.text();
+				captureMetadata(body);
+				const parts = extractPartsFromChatCompletionJson(body);
+				if (parts.text) { yield { type: 'text', value: parts.text }; }
+				yield* openAiToolCallsToChatParts(parts.toolCalls);
+				return;
+			}
+			if (!response.body) { throw new Error('Model returned an empty stream.'); }
+			const reader = response.body.getReader();
+			const decoder = new TextDecoder();
+			const calls = new OpenAiStreamingToolCallAccumulator();
+			let pending = '';
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					pending += decoder.decode(value, { stream: !done });
+					const lines = pending.split('\n');
+					pending = done ? '' : lines.pop()!;
+					for (const line of lines) {
+						if (!line.startsWith('data:')) { continue; }
+						const data = line.slice(5).trim();
+						if (!data || data === '[DONE]') { continue; }
+						captureMetadata(data);
+						applySseToolCallsFromDataLine(data, calls);
+						const parts = extractPartsFromSseDataLine(data);
+						if (parts.text) { yield { type: 'text', value: parts.text }; }
+						if (parts.reasoning) { yield { type: 'thinking', value: parts.reasoning }; }
+					}
+					if (done) { break; }
+				}
+			} finally { await reader.cancel(); }
+			yield* openAiToolCallsToChatParts(calls.getCompletedToolCalls());
+		} finally { subscription.dispose(); }
+	}
+	return { stream: stream(), result: Promise.resolve(metadata) };
+}

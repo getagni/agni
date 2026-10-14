@@ -1,0 +1,138 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { CancellationTokenSource, Resource, WorkspaceFolder, ChatMessageRole, AgentMessage, ResponsePart, AgentRequest } from './contracts.js';
+import { basename } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { resolveCoreAgentProviderProfile } from './coreAgentProviderProfiles.js';
+import { CoreAgentHarnessRuntime } from './harness/coreAgentHarnessRuntime.js';
+import type { ICoreAgentHarnessResult } from './harness/coreAgentHarnessRuntime.js';
+import { CoreAgentHarnessMode } from './harness/coreAgentHarnessTypes.js';
+import { CoreAgentWorkspaceDiscoveryCache } from './harness/coreAgentWorkspaceDiscoveryCache.js';
+import { matchingWorkspaceSkills } from './harness/coreAgentWorkspaceSkills.js';
+import { buildCoreAgentAgentModePrompt } from './harness/prompts/coreAgentAgentModePrompt.js';
+import { buildCoreAgentPlanModePrompt } from './harness/prompts/coreAgentPlanModePrompt.js';
+import type { ICoreAgentAgento11ySession } from './harness/coreAgentAgento11y.js';
+import { files } from './files.js';
+import { sendChatRequest } from './model.js';
+import { createTools } from './tools.js';
+
+import type { AgentQuestion } from './questions.js';
+
+export type NativeAgentEvent =
+	| { type: 'questions'; id: string; questions: AgentQuestion[] }
+	| { type: 'text' | 'thinking' | 'notice'; text: string }
+	| { type: 'tool-start'; id: string; name: string; parameters: object }
+	| { type: 'tool-end'; id: string; name: string; output: string; error: boolean };
+
+const log = { info: (...values: unknown[]) => console.error(...values), warn: (...values: unknown[]) => console.error(...values), error: (...values: unknown[]) => console.error(...values) };
+let observability: Promise<typeof import('./harness/coreAgentAgento11y.js')> | undefined;
+
+async function createObservabilitySession(request: AgentRequest): Promise<ICoreAgentAgento11ySession | undefined> {
+	if (!process.env.AGENTO11Y_ENDPOINT) { return undefined; }
+	observability ??= (async () => {
+		const obs = await import('./harness/coreAgentAgento11y.js');
+		if (!obs.readAgento11yEnv()) { throw new Error('Agent Observability requires an endpoint, token, and tenant ID.'); }
+		obs.registerCoreAgentAgento11yHttpTransport(async (url, body, headers) => {
+			const response = await fetch(url, { method: 'POST', body, headers, signal: AbortSignal.timeout(10000) });
+			return { status: response.status, text: response.ok ? '' : await response.text() };
+		});
+		await obs.initializeCoreAgentAgento11y(log);
+		return obs;
+	})();
+	return (await observability).createCoreAgentAgento11ySession(request);
+}
+
+export async function shutdownNativeObservability(): Promise<void> {
+	const active = observability;
+	observability = undefined;
+	if (active) { await (await active).shutdownCoreAgentAgento11y(); }
+}
+
+/** One persistent conversation, independent of a terminal or desktop host. */
+export class NativeAgentSession {
+	private readonly discovery = new CoreAgentWorkspaceDiscoveryCache();
+	private cancellation: CancellationTokenSource | undefined;
+	private transcript: AgentMessage[];
+
+	constructor(readonly id: string, readonly cwd: string, history: AgentMessage[] = []) {
+		this.transcript = history;
+	}
+
+	get history(): AgentMessage[] { return this.transcript; }
+	get running(): boolean { return !!this.cancellation; }
+	cancel(): void { this.cancellation?.cancel(); }
+
+	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void): Promise<ICoreAgentHarnessResult> {
+		if (this.running) { throw new Error('This task is already running.'); }
+		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Configure your model endpoint and API token in Settings.'); }
+		const source = this.cancellation = new CancellationTokenSource();
+		const folder = new WorkspaceFolder({ uri: Resource.file(this.cwd), name: basename(this.cwd), index: 0 });
+		const nativeTools = createTools(this.cwd, readOnly, questions => emit({ type: 'questions', id: randomUUID(), questions }));
+		let currentMessages: AgentMessage[] | undefined;
+		let responseParts: ResponsePart[] = [];
+		let lastRequestLength = 0;
+		const harness = new CoreAgentHarnessRuntime({
+			log, createObservabilitySession,
+			sendChatRequest: async (modelId, messages, options, token) => {
+				currentMessages = messages;
+				lastRequestLength = messages.length;
+				responseParts = [];
+				const response = await sendChatRequest(modelId, messages, options, token);
+				async function* stream(): AsyncGenerator<ResponsePart> {
+					for await (const part of response.stream) {
+						responseParts.push(part);
+						if (part.type === 'text') { emit({ type: 'text', text: part.value }); }
+						if (part.type === 'thinking') { emit({ type: 'thinking', text: Array.isArray(part.value) ? part.value.join('') : part.value ?? '' }); }
+						yield part;
+					}
+				}
+				return { stream: stream(), result: response.result };
+			},
+			invokeTool: async (invocation, _countTokens, token) => {
+				emit({ type: 'tool-start', id: invocation.callId, name: invocation.toolId, parameters: invocation.parameters });
+				try {
+					const result = await nativeTools.invoke(invocation, token);
+					emit({ type: 'tool-end', id: invocation.callId, name: invocation.toolId, output: result.content.filter(part => part.kind === 'text').map(part => part.value).join('\n'), error: !!result.toolResultError });
+					return result;
+				} catch (error) {
+					emit({ type: 'tool-end', id: invocation.callId, name: invocation.toolId, output: error instanceof Error ? error.message : String(error), error: true });
+					throw error;
+				}
+			},
+			prepare: async (request, _history, token) => {
+				const sections = await this.discovery.loadSections(files, [folder], log, token);
+				const context = { workspaceLine: `Workspace: ${this.cwd}`, cwdLine: `Current working directory: ${this.cwd}`, platform: process.platform, shell: process.env.SHELL, dateLabel: new Date().toDateString(), ...sections };
+				return { mode: readOnly ? CoreAgentHarnessMode.Plan : CoreAgentHarnessMode.Agent, modelId: model, profile: resolveCoreAgentProviderProfile(model), systemPrompt: readOnly ? buildCoreAgentPlanModePrompt(context) : buildCoreAgentAgentModePrompt(context), tools: nativeTools.tools, messages: structuredClone(this.transcript), matchingSkillPaths: matchingWorkspaceSkills(request.message, sections.skills).map(skill => skill.filePath) };
+			},
+		});
+		try {
+			return await harness.run({ sessionResource: Resource.from({ scheme: 'core-agent', path: `/${this.id}` }), requestId: randomUUID(), message: prompt, workingDirectory: folder.uri }, parts => {
+				for (const part of parts) {
+					if (part.kind === 'markdownContent') {
+						const streamed = responseParts.filter(item => item.type === 'text').map(item => item.value).join('');
+						if (!streamed.startsWith(part.content.value)) { emit({ type: 'notice', text: part.content.value }); }
+					}
+				}
+			}, [], source.token, { collectStructuredOutcome: true });
+		} finally {
+			if (currentMessages) {
+				this.transcript = currentMessages.slice(1);
+				// The loop appends tool exchanges itself; a final text-only reply is emitted but not appended.
+				if (currentMessages.length === lastRequestLength && !responseParts.some(part => part.type === 'tool_use')) {
+					const text = responseParts.filter(part => part.type === 'text').map(part => part.value).join('');
+					if (text) { this.transcript.push({ role: ChatMessageRole.Assistant, content: [{ type: 'text', value: text }] }); }
+				}
+				// Interrupted parallel tools still need paired results before a subsequent model request.
+				const pending = new Set<string>();
+				for (const message of this.transcript) {
+					for (const part of message.content) {
+						if (part.type === 'tool_use') { pending.add(part.toolCallId); }
+						if (part.type === 'tool_result') { pending.delete(part.toolCallId); }
+					}
+				}
+				for (const id of pending) { this.transcript.push({ role: ChatMessageRole.User, content: [{ type: 'tool_result', toolCallId: id, isError: true, value: [{ type: 'text', value: 'Interrupted by the user.' }] }] }); }
+			}
+			source.dispose();
+			this.cancellation = undefined;
+		}
+	}
+}

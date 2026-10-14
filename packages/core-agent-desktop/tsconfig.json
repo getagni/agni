@@ -1,0 +1,5 @@
+{
+  "extends": "../core-agent/tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "noEmit": true },
+  "include": ["src/**/*.ts"]
+}

@@ -1,0 +1,185 @@
+// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const runtime = process.env.CORE_AGENT_TEST_RUNTIME || fileURLToPath(new URL('../dist/runtime/desktop-server.js', import.meta.url));
+const px0 = process.env.PX0_BINARY;
+const token = 'test-desktop-secret';
+async function waitFor(predicate) { for (let i = 0; i < 150; i++) { const result = await predicate(); if (result) { return result; } await new Promise(resolve => setTimeout(resolve, 30)); } throw new Error('Timed out'); }
+async function launch(dir, endpoint, inheritTelemetry = true) {
+	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_)/.test(key)));
+	const telemetry = inheritTelemetry ? { AGENTO11Y_ENDPOINT: new URL(endpoint).origin, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test', OTEL_EXPORTER_OTLP_ENDPOINT: new URL(endpoint).origin } : {};
+	const child = spawn(process.env.CORE_AGENT_TEST_NODE || process.execPath, [runtime], { env: { ...clean, CORE_AGENT_DATA_DIR: dir, CORE_AGENT_DESKTOP_TOKEN: token, CORE_AGENT_PX0: px0 || '/missing-px0', CORE_AGENT_PARENT_PIPE: '1', CUSTOM_LLM_URL: endpoint, CUSTOM_LLM_TOKEN: 'test', ...telemetry }, stdio: ['pipe', 'pipe', 'pipe'] });
+	let stderr = ''; child.stderr.on('data', data => { stderr += data; });
+	const done = new Promise(resolve => child.on('exit', resolve));
+	const port = await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(stderr)), 5000); child.stdout.once('data', chunk => { clearTimeout(timer); resolve(JSON.parse(String(chunk).split('\n')[0]).port); }); child.on('error', reject); });
+	const url = `http://127.0.0.1:${port}`;
+	const api = async (path, body) => { const response = await fetch(url + path, { method: body ? 'POST' : 'GET', headers: { 'x-core-agent-token': token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const result = await response.json(); assert.equal(response.status, 200, JSON.stringify(result)); return result; };
+	return { child, url, api, stop: async () => { child.stdin.end(); await done; } };
+}
+test('desktop persists real harness conversations, tools, cancellation, and isolates px0', { timeout: 25000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-test-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await writeFile(join(dir, 'hello.txt'), 'hello desktop');
+	const requests = [];
+	const exports = [];
+	let hold = false;
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; } const request = JSON.parse(body);
+		if (req.url !== '/chat') { exports.push({ path: req.url, body: request }); res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); return; }
+		if (request.model === 'openai/gpt-4o') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'Read hello file' } }] })); return; }
+		requests.push(request);
+		if (hold) { return; }
+		const message = requests.length === 1 ? { tool_calls: [{ id: 'read1', type: 'function', function: { name: 'read_file', arguments: '{"filePath":"hello.txt"}' } }] } : { content: 'Hello from the local harness.' };
+		res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message }] }));
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const endpoint = `http://127.0.0.1:${model.address().port}/chat`;
+	let app = await launch(dir, endpoint); t.after(() => app.child.kill());
+	assert.equal((await fetch(app.url + '/state')).status, 401);
+	assert.equal((await fetch(app.url + '/state', { headers: { 'x-core-agent-token': token, origin: 'https://untrusted.example' } })).status, 403);
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'What does hello.txt say?', readOnly: true });
+	const finished = await waitFor(async () => { const state = await app.api('/state'); return state.tasks[0].status !== 'running' && state; });
+	assert.equal(finished.tasks[0].messages.find(message => message.role === 'tool').text, '1|hello desktop');
+	assert.match(finished.tasks[0].messages.at(-1).text, /Hello from the local harness/);
+	let reviewUrl;
+	if (px0) {
+		reviewUrl = finished.reviewUrl;
+		assert.equal(new URL(reviewUrl).searchParams.get('coreAgentDesktop'), '1');
+		const response = await fetch(reviewUrl);
+		assert.equal(response.status, 200);
+		assert.match(response.headers.get('content-security-policy'), /frame-ancestors tauri:/);
+		const script = await fetch(new URL('static/app.js', reviewUrl));
+		assert.equal(script.status, 200);
+		assert.match(await script.text(), /embeddedInCoreAgent[\s\S]*hideRightInspector\(\)/);
+		assert.equal((await fetch(new URL('/state', reviewUrl))).status, 404);
+		assert.notEqual(new URL(reviewUrl).port, new URL(app.url).port);
+	}
+	await app.stop();
+	if (reviewUrl) { await assert.rejects(fetch(reviewUrl)); }
+	app = await launch(dir, endpoint);
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Remember what you read?', readOnly: true });
+	await waitFor(async () => (await app.api('/state')).tasks[0].status !== 'running');
+	const history = requests.at(-1).messages;
+	assert.ok(history.some(message => message.role === 'assistant' && message.content === 'Hello from the local harness.'));
+	assert.ok(history.some(message => message.role === 'tool' && message.content === '1|hello desktop'));
+	assert.equal(history.filter(message => message.role === 'system').length, 1);
+	hold = true; const count = requests.length;
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Wait for me', readOnly: true });
+	await waitFor(() => requests.length > count);
+	await app.api(`/tasks/${task.id}/cancel`, {});
+	assert.equal((await app.api('/state')).tasks[0].status, 'stopped');
+	await app.stop();
+	const generations = exports.filter(item => item.path === '/api/v1/generations:export').flatMap(item => item.body.generations);
+	assert.ok(generations.length >= 3);
+	assert.equal(new Set(generations.map(item => item.conversation_id)).size, 1, 'Conversation ID survives subsequent messages and app restarts');
+	for (const path of ['/api/v1/workflow-steps:export', '/v1/traces', '/v1/metrics']) { assert.ok(exports.some(item => item.path === path), path); }
+});
+
+test('opening a project loads its Grafana configuration and clears it on switch', { timeout: 10000 }, async t => {
+	const first = await mkdtemp(join(tmpdir(), 'core-desktop-grafana-'));
+	const second = await mkdtemp(join(tmpdir(), 'core-desktop-other-'));
+	t.after(() => rm(first, { recursive: true, force: true }));
+	t.after(() => rm(second, { recursive: true, force: true }));
+	await writeFile(join(first, '.env.local'), 'AGENTO11Y_ENDPOINT=http://127.0.0.1:12345\nAGENTO11Y_AUTH_TOKEN=fixture-token\nAGENTO11Y_AUTH_TENANT_ID=fixture-tenant\n');
+	const app = await launch(first, 'http://127.0.0.1:12345/chat', false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: first });
+	assert.equal((await app.api('/state')).settings.telemetry, true);
+	await app.api('/workspace', { path: second });
+	assert.equal((await app.api('/state')).settings.telemetry, false);
+	await app.stop();
+});
+
+test('partial model text reaches the UI before completion and provider errors remain visible', { timeout: 15000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-stream-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	let finish;
+	let fail = false;
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; }
+		if (JSON.parse(body).model === 'openai/gpt-4o') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'Streaming test' } }] })); return; }
+		if (req.url !== '/chat') { res.writeHead(200).end('{}'); return; }
+		if (fail) { res.writeHead(500).end('Provider unavailable'); return; }
+		res.writeHead(200, { 'content-type': 'text/event-stream' });
+		res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'First token' } }] })}\n\n`);
+		finish = () => res.end('data: [DONE]\n\n');
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const app = await launch(dir, `http://127.0.0.1:${model.address().port}/chat`);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	const abort = new AbortController();
+	const stream = await fetch(app.url + '/events', { headers: { 'x-core-agent-token': token }, signal: abort.signal });
+	const reader = stream.body.getReader();
+	const streamed = (async () => {
+		let data = '';
+		while (!data.includes('First token')) { const chunk = await reader.read(); if (chunk.done) { throw new Error('Stream ended early'); } data += new TextDecoder().decode(chunk.value); }
+		return data;
+	})();
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Hello', readOnly: true });
+	assert.match(await streamed, /First token/);
+	assert.equal((await app.api('/state')).tasks[0].status, 'running');
+	finish(); abort.abort();
+	await waitFor(async () => (await app.api('/state')).tasks[0].status === 'idle');
+	fail = true;
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Try again', readOnly: true });
+	const failed = await waitFor(async () => { const task = (await app.api('/state')).tasks[0]; return task.status === 'error' && task; });
+	assert.match(failed.messages.at(-1).text, /500|Provider unavailable/);
+	await app.stop();
+});
+
+test('questions and compact GPT-4o titles survive restart and answers continue the conversation', { timeout: 15000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-questions-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const requests = [];
+	const titles = [];
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; }
+		const request = JSON.parse(body);
+		res.writeHead(200, { 'content-type': 'application/json' });
+		if (request.model === 'openai/gpt-4o') {
+			titles.push(request); res.end(JSON.stringify({ choices: [{ message: { content: '"Choose commit scope."' } }] })); return;
+		}
+		requests.push(request);
+		const message = requests.length === 1 ? { tool_calls: [{ id: 'ask1', type: 'function', function: { name: 'askQuestions', arguments: JSON.stringify({ questions: [{ question: 'What should this commit include?', choices: [{ label: 'Just src/', description: 'Only the refactoring.' }, { label: 'Everything' }] }, { question: 'Anything else?' }] }) } }] } : { content: 'I will include only src/.' };
+		res.end(JSON.stringify({ choices: [{ message }] }));
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const endpoint = `http://127.0.0.1:${model.address().port}/chat`;
+	let app = await launch(dir, endpoint, false); t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Help me choose which files to include in this commit', readOnly: true });
+	const paused = await waitFor(async () => { const item = (await app.api('/state')).tasks[0]; return item.status === 'idle' && item.title === 'Choose commit scope' && item; });
+	const questions = paused.messages.find(message => message.role === 'questions');
+	assert.deepEqual(questions.questions, [
+		{ question: 'What should this commit include?', choices: [{ label: 'Just src/', description: 'Only the refactoring.' }, { label: 'Everything' }], multiSelect: false, allowFreeformInput: true },
+		{ question: 'Anything else?', choices: [], multiSelect: false, allowFreeformInput: true },
+	]);
+	assert.ok(!paused.messages.some(message => message.text.includes('Questions for you:')));
+	assert.equal(titles.length, 1);
+	assert.equal(titles[0].stream, false);
+	assert.equal(titles[0].tools, undefined);
+	await app.stop(); app = await launch(dir, endpoint, false);
+	assert.equal((await app.api('/state')).tasks[0].title, 'Choose commit scope');
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'What should this commit include?\nJust src/\n\nAnything else?\nNo', questionId: questions.id, readOnly: true });
+	const resumed = await waitFor(async () => { const item = (await app.api('/state')).tasks[0]; return item.status === 'idle' && item; });
+	assert.equal(resumed.messages.find(message => message.id === questions.id).answered, true);
+	assert.ok(requests.at(-1).messages.some(message => message.role === 'user' && message.content.includes('Just src/')));
+	assert.equal(titles.length, 1);
+	const duplicate = await fetch(`${app.url}/tasks/${task.id}/send`, { method: 'POST', headers: { 'x-core-agent-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'duplicate', questionId: questions.id }) });
+	assert.equal(duplicate.status, 400);
+	await app.stop();
+});

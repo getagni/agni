@@ -1,0 +1,60 @@
+diff --git a/web/src/main.js b/web/src/main.js
+index 0fa8aae..e8761fc 100644
+--- a/web/src/main.js
++++ b/web/src/main.js
+@@ -9,7 +9,7 @@ import { drawTree, treeEl, initTree, revealFile, refreshTree, restoreOpenDirs, s
+ import { initSearch } from './search.js';
+ import { initOutline } from './outline.js';
+ import { initPanels } from './panels.js';
+-import { initInspector, showRightInspector } from './inspector.js';
++import { initInspector, showRightInspector, hideRightInspector } from './inspector.js';
+ import { initCalls } from './calls.js';
+ import { initFind } from './find.js';
+ import { initPalette } from './palette.js';
+@@ -60,6 +60,9 @@ initLineComment();
+ initUnpushed();
+ initPRScope();
+ 
++// Keep the compact file browser layout inside the Core Agent desktop pane.
++const embeddedInCoreAgent = new URLSearchParams(window.location.search).get('coreAgentDesktop') === '1';
++
+ // Bootstrap application lifecycle
+ (async function boot() {
+   try {
+@@ -92,7 +95,8 @@ initPRScope();
+   updateSidebarToggleState();
+   applyAgentMeta();
+   initPR();
+-  showRightInspector(); // the right sidebar starts open, on Threads when there is a harness
++  if (embeddedInCoreAgent) hideRightInspector();
++  else showRightInspector(); // the right sidebar starts open, on Threads when there is a harness
+   document.title = S.meta.name + ' - px0';
+   $('#root-name').textContent = S.meta.name;
+   $('#root-name').title = S.meta.root;
+@@ -125,7 +129,7 @@ initPRScope();
+     // still belongs in Git view, which is the only place they are listed.
+     await refreshUnpushed();
+     const showGit = hasGitView();
+-    await setSidebarMode(showGit ? 'git' : 'files');
++    await setSidebarMode(embeddedInCoreAgent ? 'files' : (showGit ? 'git' : 'files'));
+     return !!(S.meta?.git && S.meta.gitChanges > 0);
+   };
+   const selectChangedFileTab = async () => {
+@@ -157,7 +161,7 @@ initPRScope();
+     } catch {}
+   } else {
+     await restoreWorkspaceTabs();
+-    if (hasGitChanges) await selectChangedFileTab();
++    if (hasGitChanges && !embeddedInCoreAgent) await selectChangedFileTab();
+   }
+ 
+   if (document.fonts && document.fonts.ready) {
+@@ -176,7 +180,7 @@ initPRScope();
+           updateStatus();
+           if (!initialPath) {
+             hasGitChanges = await applyGitSidebarState();
+-            if (hasGitChanges) await selectChangedFileTab();
++            if (hasGitChanges && !embeddedInCoreAgent) await selectChangedFileTab();
+           }
+         }
+       } catch {

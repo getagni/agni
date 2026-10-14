@@ -1,0 +1,131 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolInvocation, ToolResult, AskQuestionsToolId, ManageTodoListToolToolId, TaskCompleteToolId } from './contracts.js';
+import { spawn } from 'node:child_process';
+import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
+import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
+
+import { parseQuestions, type AgentQuestion } from './questions.js';
+
+function tool(id: string, name: string, description: string, required: string[], properties: Record<string, JsonSchema>): ToolDefinition {
+	return { id, source: { type: 'internal', label: 'Core Agent' }, toolReferenceName: name, displayName: name, modelDescription: description, inputSchema: { type: 'object', required, properties } };
+}
+const string: JsonSchema = { type: 'string' };
+const number: JsonSchema = { type: 'number' };
+const catalog = [
+	tool(CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.readFile, 'Read a file with line numbers.', ['filePath'], { filePath: string, offset: number, limit: number }),
+	tool(CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.listDir, 'List a directory.', ['path'], { path: string }),
+	tool(CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.grepSearch, 'Search files using ripgrep.', ['query'], { query: string, path: string, isRegexp: { type: 'boolean' }, glob: string, maxResults: number }),
+	tool(CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.replaceString, 'Replace one exact occurrence in a file. Empty oldString is invalid.', ['filePath', 'oldString', 'newString'], { filePath: string, oldString: string, newString: string }),
+	tool(CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.applyPatch, 'Apply exact replacement hunks to a file atomically.', ['filePath', 'hunks'], { filePath: string, hunks: { type: 'array', items: { type: 'object', required: ['oldString', 'newString'], properties: { oldString: string, newString: string } } } }),
+	tool(CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.runShell, 'Run a shell command in the workspace and wait for its exit status.', ['command'], { command: string, timeout: number }),
+	tool(ManageTodoListToolToolId, ManageTodoListToolToolId, 'Record the complete milestone list.', ['todoList'], { todoList: { type: 'array', items: { type: 'object' } } }),
+	tool(TaskCompleteToolId, CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete, 'Signal verified completion.', ['summary'], { summary: string }),
+	tool(AskQuestionsToolId, CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions, 'Ask the user to choose or provide an answer, then pause until they reply.', ['questions'], { questions: { type: 'array', minItems: 1, items: { type: 'object', required: ['question'], properties: { question: string, multiSelect: { type: 'boolean' }, allowFreeformInput: { type: 'boolean' }, choices: { type: 'array', items: { type: 'object', required: ['label'], properties: { label: string, description: string } } } } } } }),
+];
+const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID]);
+
+export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
+	const tools = catalog.filter(item => !readOnly || readIds.has(item.id));
+	const allowed = new Set(tools.map(item => item.id));
+	async function filePath(value: unknown): Promise<string> {
+		if (typeof value !== 'string' || !value.trim()) { throw new Error('A file or directory path is required.'); }
+		const target = await realpath(resolve(cwd, value));
+		const rel = relative(await realpath(cwd), target);
+		if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) { throw new Error('Path is outside the workspace.'); }
+		return target;
+	}
+	return {
+		tools, invoke: async (invocation, token) => {
+			if (token.isCancellationRequested) { throw new CancellationError(); }
+			if (!allowed.has(invocation.toolId)) { throw new Error('Tool is not enabled in this session.'); }
+			const p = normalizeToolParameters(invocation.parameters);
+			let text: string;
+			switch (invocation.toolId) {
+				case CORE_AGENT_READ_FILE_TOOL_ID: {
+					const lines = (await readFile(await filePath(p.filePath), 'utf8')).split('\n');
+					const offset = integer(p.offset, 1, 1, Number.MAX_SAFE_INTEGER);
+					const limit = integer(p.limit, 2000, 1, 2000);
+					text = lines.slice(offset - 1, offset - 1 + limit).map((line, i) => `${offset + i}|${line}`).join('\n').slice(0, 80000);
+					break;
+				}
+				case CORE_AGENT_LIST_DIR_TOOL_ID:
+					text = (await readdir(await filePath(p.path), { withFileTypes: true })).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n').slice(0, 80000);
+					break;
+				case CORE_AGENT_GREP_SEARCH_TOOL_ID: {
+					if (typeof p.query !== 'string' || !p.query) { throw new Error('query is required'); }
+					const args = ['--line-number', '--no-heading', '--color', 'never'];
+					if (!p.isRegexp) { args.push('--fixed-strings'); }
+					if (typeof p.glob === 'string') { args.push('--glob', p.glob); }
+					args.push('--', p.query, await filePath(p.path ?? '.'));
+					const result = await runProcess('rg', args, cwd, token, 30000);
+					if (result.code > 1) { throw new Error(result.text); }
+					text = result.text.split('\n').slice(0, integer(p.maxResults, 200, 1, 2000)).join('\n');
+					break;
+				}
+				case CORE_AGENT_REPLACE_STRING_TOOL_ID:
+				case CORE_AGENT_APPLY_PATCH_TOOL_ID: {
+					const path = await filePath(p.filePath);
+					const original = await readFile(path, 'utf8');
+					let updated = original;
+					const hunks = invocation.toolId === CORE_AGENT_REPLACE_STRING_TOOL_ID ? [p] : p.hunks;
+					if (!Array.isArray(hunks) || !hunks.length) { throw new Error('hunks must be a nonempty array'); }
+					for (const raw of hunks) {
+						const hunk = normalizeToolParameters(raw);
+						if (typeof hunk.oldString !== 'string' || !hunk.oldString || typeof hunk.newString !== 'string') { throw new Error('Each hunk requires nonempty oldString and string newString.'); }
+						if (updated.split(hunk.oldString).length !== 2) { throw new Error('oldString must match exactly once.'); }
+						updated = updated.replace(hunk.oldString, () => hunk.newString as string);
+					}
+					if (token.isCancellationRequested) { throw new CancellationError(); }
+					if (await readFile(path, 'utf8') !== original) { throw new Error('File changed during edit; retry with fresh contents.'); }
+					await writeFile(path, updated);
+					text = `Updated ${path}`;
+					break;
+				}
+				case CORE_AGENT_RUN_SHELL_TOOL_ID: {
+					if (typeof p.command !== 'string' || !p.command.trim()) { throw new Error('command is required'); }
+					const result = await runProcess(process.env.SHELL || '/bin/sh', ['-c', p.command], cwd, token, integer(p.timeout, 120000, 1, 600000));
+					text = `Exit code: ${result.code}\n${result.text}`;
+					return { content: [{ kind: 'text', value: text }], toolResultError: result.code !== 0 };
+				}
+				case AskQuestionsToolId:
+					emit(parseQuestions(p.questions));
+					text = 'Stop here';
+					break;
+				default: text = JSON.stringify(p);
+			}
+			return { content: [{ kind: 'text', value: text }] };
+		}
+	};
+}
+
+function integer(value: unknown, fallback: number, min: number, max: number): number {
+	return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.floor(value))) : fallback;
+}
+
+async function runProcess(command: string, args: string[], cwd: string, token: CancellationToken, timeout: number): Promise<{ text: string; code: number }> {
+	return new Promise((resolveResult, reject) => {
+		const child = spawn(command, args, { cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+		let output = '';
+		let timedOut = false;
+		const append = (chunk: Buffer) => { output += chunk.toString().slice(0, Math.max(0, 80000 - output.length)); };
+		child.stdout.on('data', append);
+		child.stderr.on('data', append);
+		const kill = () => {
+			if (!child.pid) { return; }
+			try { if (process.platform === 'win32') { child.kill('SIGKILL'); } else { process.kill(-child.pid, 'SIGKILL'); } } catch { /* Already exited. */ }
+		};
+		const subscription = token.onCancellationRequested(kill);
+		const timer = setTimeout(() => { timedOut = true; kill(); }, timeout);
+		const cleanup = () => { clearTimeout(timer); subscription.dispose(); };
+		child.on('error', error => { cleanup(); reject(error); });
+		child.on('close', code => {
+			cleanup();
+			if (token.isCancellationRequested) { reject(new CancellationError()); }
+			else if (timedOut) { reject(new Error(`Command timed out after ${timeout}ms\n${output}`)); }
+			else { resolveResult({ text: output, code: code ?? 1 }); }
+		});
+		if (token.isCancellationRequested) { kill(); }
+	});
+}

@@ -1,0 +1,183 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, CORE_AGENT_DEFAULT_MODEL_ID } from '@core-agent/harness';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { mkdir, readFile, writeFile, rename, realpath, stat } from 'node:fs/promises';
+import { resolve, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { parseEnv } from 'node:util';
+import { requestTaskTitle } from './title.js';
+import { Px0Pane } from './px0.js';
+import type { DesktopState, Task } from './protocol.js';
+
+type SavedTask = Task & { history: NativeAgentSession['history'] };
+const dataDir = process.env.CORE_AGENT_DATA_DIR || resolve('.core-agent-desktop');
+await mkdir(dataDir, { recursive: true, mode: 0o700 });
+const token = process.env.CORE_AGENT_DESKTOP_TOKEN || randomUUID();
+const clients = new Set<ServerResponse>();
+const sessions = new Map<string, NativeAgentSession>();
+const runs = new Set<Promise<void>>();
+const pane = new Px0Pane();
+const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_AUTH_TENANT_ID', 'AGENTO11Y_AUTH_MODE', 'AGENTO11Y_PROTOCOL', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'] as const;
+const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
+let tasks: SavedTask[] = [];
+let workspace = process.env.CORE_AGENT_WORKSPACE || '';
+let model = CORE_AGENT_DEFAULT_MODEL_ID;
+let reviewUrl = '';
+let reviewError = '';
+let closing = false;
+try {
+	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; workspace: string; model: string; endpoint?: string };
+	if (!Array.isArray(saved.tasks)) { throw new Error('Invalid saved task list.'); }
+	tasks = saved.tasks;
+	workspace ||= saved.workspace;
+	model = saved.model || model;
+	if (saved.endpoint) { process.env.CUSTOM_LLM_URL ||= saved.endpoint; }
+	for (const task of tasks) { if (task.status === 'running') { task.status = 'stopped'; task.messages.push({ id: randomUUID(), role: 'notice', text: 'The app closed during this turn. Send a message to continue.' }); } }
+} catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { console.error('Could not restore saved tasks:', error); } }
+function state(): DesktopState {
+	return { tasks: tasks.map(({ history: _history, ...task }) => task), workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID) } };
+}
+let saving = Promise.resolve();
+function save(): Promise<void> {
+	const content = JSON.stringify({ tasks, workspace, model, endpoint: process.env.CUSTOM_LLM_URL });
+	saving = saving.catch(() => {}).then(async () => { const file = join(dataDir, 'sessions.json'); await writeFile(file + '.tmp', content, { mode: 0o600 }); await rename(file + '.tmp', file); });
+	return saving;
+}
+function broadcast(): void { const message = `data: ${JSON.stringify(state())}\n\n`; for (const client of clients) { if (client.writableLength > 4 * 1024 * 1024) { client.destroy(); clients.delete(client); } else { client.write(message); } } }
+let pending: ReturnType<typeof setTimeout> | undefined;
+function changed(): void { pending ??= setTimeout(() => { pending = undefined; broadcast(); }, 40); }
+async function configureWorkspaceTelemetry(path: string): Promise<void> {
+	let file: Record<string, string | undefined> = {};
+	try { file = parseEnv(await readFile(join(path, '.env.local'), 'utf8')); }
+	catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; } }
+	const next = Object.fromEntries(telemetryKeys.map(key => [key, inheritedTelemetry[key] || file[key]]));
+	if (telemetryKeys.every(key => process.env[key] === next[key])) { return; }
+	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching Grafana configuration.'); }
+	await shutdownNativeObservability();
+	for (const key of telemetryKeys) {
+		if (next[key]) { process.env[key] = next[key]; }
+		else { delete process.env[key]; }
+	}
+}
+async function openWorkspace(path: string): Promise<void> {
+	if (closing) { return; }
+	const canonical = await realpath(path);
+	if (!(await stat(canonical)).isDirectory()) { throw new Error('Choose a project folder.'); }
+	await configureWorkspaceTelemetry(canonical);
+	workspace = canonical; reviewUrl = ''; reviewError = ''; broadcast();
+	try { reviewUrl = await pane.start(workspace); } catch (error) { reviewError = String(error); }
+	await save(); broadcast();
+}
+let opening = Promise.resolve();
+function queueWorkspace(path: string): Promise<void> { opening = opening.catch(() => {}).then(() => openWorkspace(path)); return opening; }
+async function body(request: IncomingMessage): Promise<Record<string, string | boolean>> {
+	let data = '';
+	for await (const chunk of request) { data += String(chunk); if (data.length > 1024 * 1024) { throw new Error('Message is too large.'); } }
+	return JSON.parse(data || '{}');
+}
+function text(value: string | boolean | undefined): string { return typeof value === 'string' ? value : ''; }
+function receive(task: SavedTask, event: NativeAgentEvent): void {
+	if (event.type === 'thinking') { return; }
+	if (event.type === 'questions') { task.messages.push({ id: event.id, role: 'questions', questions: event.questions, text: '' }); }
+	else if (event.type === 'tool-start') { task.messages.push({ id: event.id, role: 'tool', name: event.name, parameters: event.parameters, text: '', status: 'running' }); }
+	else if (event.type === 'tool-end') { const item = task.messages.find(message => message.id === event.id); if (item) { item.text = event.output; item.status = event.error ? 'error' : 'done'; } }
+	else {
+		const role = event.type === 'text' ? 'assistant' : 'notice';
+		let last = task.messages.at(-1);
+		if (last?.role !== role) { last = { id: randomUUID(), role, text: '' }; task.messages.push(last); }
+		last.text += event.text;
+	}
+	changed();
+}
+async function run(task: SavedTask, prompt: string): Promise<void> {
+	if (closing || task.status !== 'running') { return; }
+	let session = sessions.get(task.id);
+	if (!session) { session = new NativeAgentSession(task.id, task.cwd, task.history); sessions.set(task.id, session); }
+	try {
+		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event));
+		if (task.status === 'running') {
+			const reason = result.structuredOutcome?.stopReason;
+			task.status = result.errorDetails ? 'error' : reason === 'cancelled' ? 'stopped' : 'idle';
+			if (reason && !['completed', 'completed_verified', 'blocked_user_input', 'cancelled', 'error'].includes(reason)) { task.status = 'error'; task.messages.push({ id: randomUUID(), role: 'notice', text: `Agent stopped: ${reason.replaceAll('_', ' ')}` }); }
+		}
+	}
+	catch (error) { if (task.status !== 'stopped') { task.status = 'error'; } task.messages.push({ id: randomUUID(), role: 'notice', text: error instanceof Error ? error.message : String(error) }); }
+	finally { task.history = session.history; task.updatedAt = Date.now(); for (const message of task.messages) { if (message.status === 'running') { message.status = 'error'; message.text ||= 'Interrupted'; } } await save(); broadcast(); }
+}
+const server = createServer(async (request, response) => {
+	const origin = request.headers.origin;
+	const address = server.address();
+	const localOrigin = address && typeof address !== 'string' ? `http://127.0.0.1:${address.port}` : '';
+	if (origin && !['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost', localOrigin].includes(origin)) { response.writeHead(403).end(); return; }
+	if (origin) { response.setHeader('Access-Control-Allow-Origin', origin); response.setHeader('Vary', 'Origin'); }
+	if (request.method === 'OPTIONS') { response.setHeader('Access-Control-Allow-Headers', 'content-type,x-core-agent-token'); response.setHeader('Access-Control-Allow-Methods', 'GET,POST'); response.writeHead(204).end(); return; }
+	const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+	// Static preview contains no credentials or privileged operations.
+	if (request.method === 'GET' && ['/', '/app.js', '/style.css'].includes(pathname)) {
+		try { const file = pathname === '/' ? 'index.html' : pathname.slice(1); response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'); response.end(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../ui', file))); } catch { response.writeHead(404).end(); } return;
+	}
+	const supplied = request.headers['x-core-agent-token'];
+	if (typeof supplied !== 'string' || Buffer.byteLength(supplied) !== Buffer.byteLength(token) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) { response.writeHead(401).end(); return; }
+	response.setHeader('Cache-Control', 'no-store');
+	try {
+		if (pathname === '/events' && request.method === 'GET') { response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); clients.add(response); response.write(`data: ${JSON.stringify(state())}\n\n`); response.on('close', () => clients.delete(response)); return; }
+		if (pathname === '/state' && request.method === 'GET') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(state())); return; }
+		if (request.method !== 'POST') { response.writeHead(404).end(); return; }
+		const input = await body(request);
+		let result: object = {};
+		if (pathname === '/workspace') { await queueWorkspace(text(input.path)); }
+		else if (pathname === '/settings') {
+			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing the model connection.'); }
+			const endpoint = new URL(text(input.endpoint)); if (!['https:', 'http:'].includes(endpoint.protocol)) { throw new Error('Use an HTTP or HTTPS model endpoint.'); }
+			process.env.CUSTOM_LLM_URL = endpoint.href;
+			if (text(input.token)) { process.env.CUSTOM_LLM_TOKEN = text(input.token); }
+			model = text(input.model) || model;
+			await save(); broadcast();
+		} else if (pathname === '/tasks') {
+			if (!workspace) { throw new Error('Open a project first.'); }
+			const task: SavedTask = { id: randomUUID(), title: 'New task', cwd: workspace, model, readOnly: input.readOnly === true, status: 'idle', messages: [], history: [], updatedAt: Date.now() };
+			tasks.unshift(task); await save(); broadcast(); result = { id: task.id };
+		} else {
+			const match = pathname.match(/^\/tasks\/([^/]+)\/(send|cancel)$/);
+			const task = tasks.find(item => item.id === match?.[1]);
+			if (!task || !match) { response.writeHead(404).end(); return; }
+			if (match[2] === 'cancel') { sessions.get(task.id)?.cancel(); if (task.status === 'running') { task.status = 'stopped'; } broadcast(); }
+			else {
+				const prompt = text(input.prompt).trim(); if (!prompt) { throw new Error('Write a message first.'); }
+				if (task.status === 'running' || sessions.get(task.id)?.running) { throw new Error('This task is already running.'); }
+				if (!state().settings.configured) { throw new Error('Set your model endpoint and API token in Settings.'); }
+				task.model = model; task.readOnly = input.readOnly === true;
+				const firstMessage = !task.messages.length;
+				const questionId = text(input.questionId);
+				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
+				for (const message of task.messages) { if (message.role === 'questions') { message.answered = true; } }
+				if (firstMessage) { task.title = prompt.replace(/\s+/g, ' ').slice(0, 70); }
+				task.messages.push({ id: randomUUID(), role: 'user', text: prompt }); task.status = 'running'; task.updatedAt = Date.now();
+				if (firstMessage) {
+					const titleRun = requestTaskTitle(prompt).then(async title => { if (title) { task.title = title; await save(); broadcast(); } }).catch(error => console.error('Could not generate task title:', error));
+					runs.add(titleRun); void titleRun.finally(() => runs.delete(titleRun));
+				}
+				await save(); broadcast(); const running = run(task, prompt).catch(error => console.error(error)); runs.add(running); void running.finally(() => runs.delete(running));
+			}
+		}
+		response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(result));
+	} catch (error) { response.writeHead(400, { 'Content-Type': 'application/json' }); response.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
+});
+await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+const address = server.address();
+if (!address || typeof address === 'string') { throw new Error('Cannot start agent service.'); }
+console.log(JSON.stringify({ port: address.port }));
+if (workspace) { void queueWorkspace(workspace).catch(error => { reviewError = String(error); broadcast(); }); }
+async function close(): Promise<void> {
+	if (closing) { return; } closing = true;
+	for (const session of sessions.values()) { session.cancel(); }
+	const deadline = setTimeout(() => process.exit(1), 12000);
+	await pane.stop();
+	await opening.catch(() => {});
+	await Promise.allSettled([...runs]);
+	await save(); await shutdownNativeObservability(); await pane.stop();
+	server.closeAllConnections(); server.close(); clearTimeout(deadline); process.exit(0);
+}
+process.on('SIGINT', () => void close()); process.on('SIGTERM', () => void close());
+if (process.env.CORE_AGENT_PARENT_PIPE) { process.stdin.resume(); process.stdin.on('end', () => void close()); }

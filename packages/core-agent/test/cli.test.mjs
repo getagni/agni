@@ -1,0 +1,174 @@
+// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+async function fixture(t, handler) {
+	const cwd = await mkdtemp(join(tmpdir(), 'core-agent-test-'));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const requests = [];
+	const server = createServer(async (req, res) => {
+		let body = '';
+		for await (const chunk of req) { body += chunk; }
+		const parsed = JSON.parse(body);
+		requests.push({ path: req.url, body: parsed });
+		try { await handler(req.url, parsed, res); }
+		catch (error) { res.writeHead(500); res.end(String(error)); }
+	});
+	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+	t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+	const url = `http://127.0.0.1:${server.address().port}`;
+	return { cwd, requests, url };
+}
+function launch(cwd, args, env = {}) {
+	const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_)/.test(key)));
+	const child = spawn(process.execPath, [cli, ...args], { cwd, env: { ...cleanEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+	let stdout = '', stderr = '';
+	child.stdout.on('data', data => { stdout += data; });
+	child.stderr.on('data', data => { stderr += data; });
+	const done = new Promise((resolve, reject) => {
+		const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`Timed out: ${stderr}`)); }, 10000);
+		child.on('error', reject);
+		child.on('close', code => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+	});
+	return { child, done };
+}
+function json(res, message) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message }] })); }
+function call(name, parameters, id = 'call-1') { return { id, type: 'function', function: { name, arguments: JSON.stringify(parameters) } }; }
+
+test('help and startup do not need credentials or a workspace', async () => {
+	const help = await launch(tmpdir(), ['--help']).done;
+	const ready = await launch(tmpdir(), ['--check-startup']).done;
+	assert.equal(help.code, 0);
+	assert.match(help.stdout, /px0 -agent/);
+	assert.equal(ready.code, 0);
+	assert.ok(JSON.parse(ready.stdout).readyMs > 0);
+});
+
+test('fragmented SSE tool call, instruction discovery, and all Grafana export channels', async t => {
+	let turns = 0;
+	const f = await fixture(t, (path, body, res) => {
+		if (path !== '/chat') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
+		if (turns++ === 0) {
+			res.writeHead(200, { 'content-type': 'text/event-stream' });
+			const events = [
+				{ id: 'response-1', model: 'test-model', choices: [], usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16, prompt_tokens_details: { cached_tokens: 2 }, completion_tokens_details: { reasoning_tokens: 1 } } },
+				{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'read-1', function: { name: 'read_file', arguments: '{"file' } }] } }] },
+				{ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'Path":"hello.txt"}' } }] } }] },
+			];
+			const data = events.map(event => `data: ${JSON.stringify(event)}\r\n\r\n`).join('') + 'data: [DONE]\n\n';
+			res.write(data.slice(0, 29)); res.end(data.slice(29));
+		} else { json(res, { content: 'The file says hello.' }); }
+	});
+	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
+	await writeFile(join(f.cwd, 'AGENTS.md'), 'Use concise answers.');
+	const result = await launch(f.cwd, ['--prompt', 'What does hello.txt say?', '--read-only', '--model', 'test-model'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+		AGENTO11Y_ENDPOINT: f.url, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test',
+		OTEL_EXPORTER_OTLP_ENDPOINT: f.url,
+	}).done;
+	assert.equal(result.code, 0, result.stderr);
+	const modelRequests = f.requests.filter(r => r.path === '/chat');
+	assert.equal(modelRequests.length, 2);
+	assert.match(modelRequests[0].body.messages[0].content, /Use concise answers/);
+	assert.equal(modelRequests[1].body.messages.find(m => m.role === 'tool').content, '1|hello');
+	assert.match(result.stdout, /The file says hello/);
+	const paths = new Set(f.requests.map(r => r.path));
+	for (const path of ['/api/v1/generations:export', '/api/v1/workflow-steps:export', '/v1/traces', '/v1/metrics']) { assert.ok(paths.has(path), path); }
+	const generations = f.requests.filter(r => r.path === '/api/v1/generations:export').flatMap(r => r.body.generations);
+	assert.ok(generations.every(g => g.agent_name === 'coreAgentHarness' && g.agent_version && g.input.length && g.output.length));
+	assert.ok(generations.some(g => g.parent_generation_ids?.length));
+	const generation = generations.find(g => g.response_id === 'response-1');
+	assert.equal(generation.response_model, 'test-model');
+	assert.deepEqual(generation.usage, { input_tokens: '12', output_tokens: '4', total_tokens: '16', cache_read_input_tokens: '2', cache_write_input_tokens: '0', reasoning_tokens: '1' });
+});
+
+test('read-only mode rejects unadvertised edits', async t => {
+	let turns = 0;
+	const f = await fixture(t, (_path, _body, res) => {
+		json(res, turns++ === 0 ? { tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'changed' })] } : { content: 'No changes made.' });
+	});
+	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
+	const result = await launch(f.cwd, ['--read-only', '--prompt', 'What is in this file?'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'hello');
+	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file']);
+});
+
+test('SIGTERM cancels an outstanding model request', async t => {
+	let requested;
+	const started = new Promise(resolve => { requested = resolve; });
+	const f = await fixture(t, () => requested());
+	const run = launch(f.cwd, ['--prompt', 'Hello'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' });
+	await started;
+	run.child.kill('SIGTERM');
+	const result = await run.done;
+	assert.equal(result.code, 130, result.stderr);
+});
+
+test('a native replacement changes the file and is returned to the shared loop', async t => {
+	let turns = 0;
+	const f = await fixture(t, (_path, _body, res) => {
+		const messages = [
+			{ tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'updated' })] },
+			{ tool_calls: [call('read_file', { filePath: 'hello.txt' }, 'verify-1')] },
+			{ tool_calls: [call('task_complete', { summary: 'Updated and verified hello.txt' }, 'complete-1')] },
+			{ content: 'Updated and verified.' },
+		];
+		json(res, messages[Math.min(turns++, messages.length - 1)]);
+	});
+	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
+	const result = await launch(f.cwd, ['--prompt', 'Replace hello with updated in hello.txt and verify.'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'updated');
+	assert.ok(f.requests.some(r => r.body.messages.some(m => m.role === 'tool' && m.content === '1|updated')));
+});
+
+test('px0 launches the custom command and replays follow-up context', { skip: !process.env.PX0_BINARY, timeout: 15000 }, async t => {
+	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Hello from CoreAgentHarness.' }));
+	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
+	const child = spawn(process.env.PX0_BINARY, ['-no-open', '-no-lsp', '-no-update', '-no-telemetry', '-no-color', '-port', '0', '-agent', `${process.execPath} ${cli} --read-only --prompt {prompt}`, f.cwd], {
+		cwd: f.cwd,
+		env: { ...process.env, CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', AGENTO11Y_ENDPOINT: '' },
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	t.after(() => { child.kill('SIGTERM'); });
+	const url = await new Promise((resolve, reject) => {
+		let log = '';
+		const timer = setTimeout(() => reject(new Error(`px0 did not start: ${log}`)), 5000);
+		child.on('error', reject);
+		child.stdout.on('data', data => {
+			log += data;
+			const match = log.match(/http:\/\/127\.0\.0\.1:\d+/);
+			if (match) { clearTimeout(timer); resolve(match[0]); }
+		});
+		child.stderr.on('data', data => { log += data; });
+	});
+	const post = async (path, body) => {
+		const res = await fetch(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) });
+		assert.equal(res.status, 200, await res.clone().text());
+		return res.json();
+	};
+	const created = await post('/api/threads/create', { path: 'hello.txt', l1: 1, l2: 1, message: 'What does this say?' });
+	const idle = async count => {
+		for (let i = 0; i < 100; i++) {
+			const thread = await (await fetch(`${url}/api/threads/get?id=${created.id}`)).json();
+			if (thread.turns?.length === count && !thread.turns.at(-1).running) { return thread; }
+			await new Promise(resolve => setTimeout(resolve, 30));
+		}
+		throw new Error('px0 thread did not finish');
+	};
+	const first = await idle(1);
+	assert.match(first.turns[0].reply, /Hello from CoreAgentHarness/);
+	assert.ok(!first.turns[0].error, first.turns[0].error);
+	await post('/api/threads/send', { id: created.id, message: 'What about a follow-up?' });
+	await idle(2);
+	assert.match(f.requests.at(-1).body.messages.at(-1).content, /What does this say\?/);
+	assert.match(f.requests.at(-1).body.messages.at(-1).content, /What about a follow-up\?/);
+});

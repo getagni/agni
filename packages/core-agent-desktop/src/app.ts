@@ -1,0 +1,159 @@
+/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+import { invoke } from '@tauri-apps/api/core';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import type { Connection, DesktopState, Task, Message } from './protocol.js';
+const element = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+const prompt = element<HTMLTextAreaElement>('prompt');
+const messages = element('messages');
+const empty = messages.innerHTML;
+let connection: Connection;
+let state: DesktopState;
+let selected = '';
+let previousReview = '';
+let previousMessages = '';
+let previousQuestion = '';
+let submitting = false;
+const drafts = new Map<string, string>();
+const native = '__TAURI_INTERNALS__' in window;
+async function api<T = Record<string, string>>(path: string, data?: object): Promise<T> {
+	const response = await fetch(connection.endpoint + path, { method: data ? 'POST' : 'GET', headers: { 'x-core-agent-token': connection.token, 'content-type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
+	const result = await response.json(); if (!response.ok) { throw new Error(result.error || `Request failed (${response.status})`); } return result;
+}
+function error(value: unknown): void { element('error').textContent = value instanceof Error ? value.message : String(value); }
+function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
+function render(): void {
+	const task = current();
+	element('project').textContent = state.workspace.split('/').pop() || 'No project open';
+	element('project').title = state.workspace;
+	element('task-title').textContent = task?.title || 'New task';
+	element('task-title').title = task?.title || 'New task';
+	element('model-label').textContent = state.settings.model;
+	element('connection-dot').classList.toggle('connected', state.settings.configured);
+	element('tasks').replaceChildren(...state.tasks.map(item => {
+		const button = document.createElement('button'); button.className = `task ${item.id === selected ? 'active' : ''} ${item.status}`; button.textContent = item.title; button.title = `${item.title}\n${item.cwd}`;
+		button.onclick = () => { drafts.set(selected, prompt.value); selected = item.id; prompt.value = drafts.get(selected) || ''; element<HTMLSelectElement>('mode').value = item.readOnly ? 'read' : 'agent'; render(); if (item.cwd !== state.workspace) { void api('/workspace', { path: item.cwd }).catch(error); } }; return button;
+	}));
+	const contentKey = JSON.stringify([selected, task?.messages, task?.status]);
+	if (contentKey !== previousMessages) {
+		const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
+		const open = new Set(Array.from(messages.querySelectorAll('details[open]')).map(item => item.id));
+		previousMessages = contentKey;
+		messages.replaceChildren();
+		if (!task?.messages.length) { messages.innerHTML = empty; element('empty-open').onclick = () => void openProject(); }
+		for (const message of task?.messages || []) {
+			if (message.role === 'questions') {
+				messages.append(questionForm(task!, message));
+			} else if (message.role === 'tool') {
+				const details = document.createElement('details'); details.id = message.id; details.open = open.has(message.id);
+				const summary = document.createElement('summary'); summary.textContent = `${message.status === 'running' ? '◌' : message.status === 'error' ? '!' : '✓'}  ${message.name?.replace(/^core_agent_/, '').replaceAll('_', ' ')}`;
+				const pre = document.createElement('pre'); pre.textContent = JSON.stringify(message.parameters, null, 2) + (message.text ? '\n\n' + message.text : ''); details.append(summary, pre); messages.append(details);
+			} else {
+				const node = document.createElement('div'); node.className = `message ${message.role}`;
+				if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
+				else { node.textContent = message.text; } messages.append(node);
+			}
+		}
+		if (task?.status === 'running') { const working = document.createElement('div'); working.className = 'working'; working.textContent = 'Working…'; messages.append(working); }
+		const question = task?.messages.findLast(message => message.role === 'questions' && !message.answered);
+		if (question && question.id !== previousQuestion) { document.getElementById(question.id)?.scrollIntoView({ block: 'start' }); }
+		else if (nearBottom && !question) { messages.scrollTop = messages.scrollHeight; }
+		previousQuestion = question?.id || '';
+	}
+	const running = task?.status === 'running';
+	const awaitingAnswer = task?.messages.some(message => message.role === 'questions' && !message.answered);
+	element('send').textContent = running ? '■' : '↑'; element('send').setAttribute('aria-label', running ? 'Stop task' : 'Send message');
+	element('send').title = running ? 'Stop task' : 'Send message';
+	element('status').textContent = running ? 'Core Agent is working locally' : awaitingAnswer ? 'Waiting for your answer' : task?.status === 'stopped' ? 'Stopped · Send a message to continue' : 'Runs locally on your machine';
+	if (state.reviewUrl !== previousReview) { previousReview = state.reviewUrl; if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } else { element<HTMLIFrameElement>('px0').removeAttribute('src'); } }
+	element('px0').hidden = !state.reviewUrl; element('review-placeholder').hidden = !!state.reviewUrl;
+	const reviewText = element('review-placeholder').querySelector('p'); if (reviewText) { reviewText.textContent = state.reviewError || (state.workspace ? 'Starting px0…' : 'Open a project to browse files and review the agent’s changes.'); }
+}
+const questionDrafts = new Map<string, { selected: Set<number>; text: string }[]>();
+function questionForm(task: Task, message: Message): HTMLFormElement {
+	const form = document.createElement('form'); form.className = 'questions'; form.id = message.id;
+	const questions = message.questions || [];
+	let answers = questionDrafts.get(message.id);
+	if (!answers) { answers = questions.map(() => ({ selected: new Set<number>(), text: '' })); questionDrafts.set(message.id, answers); }
+	const draft = answers;
+	for (const [index, question] of questions.entries()) {
+		const fieldset = document.createElement('fieldset'); fieldset.disabled = !!message.answered;
+		const legend = document.createElement('legend'); legend.textContent = question.question; fieldset.append(legend);
+		for (const [choiceIndex, choice] of question.choices.entries()) {
+			const label = document.createElement('label'); label.className = 'question-choice';
+			const input = document.createElement('input'); input.type = question.multiSelect ? 'checkbox' : 'radio'; input.name = `${message.id}-${index}`; input.checked = draft[index].selected.has(choiceIndex);
+			input.onchange = () => { if (!question.multiSelect) { draft[index].selected.clear(); } if (input.checked) { draft[index].selected.add(choiceIndex); } else { draft[index].selected.delete(choiceIndex); } };
+			const content = document.createElement('span'); content.textContent = choice.label;
+			if (choice.description) { const description = document.createElement('small'); description.textContent = choice.description; content.append(description); }
+			label.append(input, content); fieldset.append(label);
+		}
+		if (question.allowFreeformInput) {
+			const label = document.createElement('label'); label.textContent = question.choices.length ? 'Add your own answer' : 'Your answer';
+			const input = document.createElement('textarea'); input.rows = 2; input.value = draft[index].text; input.oninput = () => { draft[index].text = input.value; }; label.append(input); fieldset.append(label);
+		}
+		form.append(fieldset);
+	}
+	const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'primary'; submit.textContent = message.answered ? 'Answered' : 'Submit Answers'; submit.disabled = !!message.answered || task.status === 'running'; form.append(submit);
+	const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert'); form.append(feedback);
+	form.onsubmit = async event => {
+		event.preventDefault();
+		if (submit.disabled) { return; }
+		const values = questions.map((question, index) => [...draft[index].selected].sort().map(i => question.choices[i].label).concat(draft[index].text.trim() || []).join('; '));
+		if (values.some(value => !value)) { feedback.textContent = 'Please answer each question.'; return; }
+		submit.disabled = true;
+		try {
+			await api(`/tasks/${task.id}/send`, { prompt: questions.map((question, index) => `${question.question}\n${values[index]}`).join('\n\n'), questionId: message.id, readOnly: task.readOnly });
+			state = await api<DesktopState>('/state'); render();
+		} catch (cause) { feedback.textContent = cause instanceof Error ? cause.message : String(cause); submit.disabled = false; }
+	};
+	return form;
+}
+async function openProject(): Promise<void> {
+	try {
+		const path = native ? await invoke<string | null>('choose_folder') : window.prompt('Project folder (absolute path)');
+		if (path) {
+			element('error').textContent = '';
+			await api('/workspace', { path });
+			drafts.set(selected, prompt.value); selected = ''; prompt.value = '';
+			state = await api<DesktopState>('/state'); render();
+		}
+	} catch (cause) { error(cause); }
+}
+async function newTask(): Promise<void> {
+	try { if (!state.workspace) { await openProject(); state = await api<DesktopState>('/state'); if (!state.workspace) { return; } } drafts.set(selected, prompt.value); const task = await api('/tasks', { readOnly: element<HTMLSelectElement>('mode').value === 'read' }); selected = task.id; prompt.value = ''; state = await api<DesktopState>('/state'); render(); prompt.focus(); } catch (cause) { error(cause); }
+}
+element('open-project').onclick = () => void openProject();
+element('new-task').onclick = () => void newTask();
+element('toggle-review').onclick = () => { element('review').hidden = !element('review').hidden; };
+element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
+element('settings').onclick = () => { element('settings-error').textContent = '';  element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; element<HTMLInputElement>('api-token').value = ''; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
+element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
+element('settings-form').onsubmit = async event => { event.preventDefault(); try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value }); element<HTMLInputElement>('api-token').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('settings-error').textContent = String(cause); } };
+element('composer').onsubmit = async event => {
+	event.preventDefault(); if (submitting) { return; } submitting = true;
+	const value = prompt.value.trim();
+	try {
+		if (current()?.status === 'running') { await api(`/tasks/${selected}/cancel`, {}); return; }
+		if (!value) { return; }
+		if (!selected) { await newTask(); if (!selected) { return; } }
+		element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read' }); prompt.value = ''; drafts.delete(selected);
+	} catch (cause) { prompt.value ||= value; error(cause); } finally { submitting = false; }
+};
+prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
+document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key === 'n') { event.preventDefault(); void newTask(); } });
+// Keep links from navigating the privileged desktop page.
+messages.addEventListener('click', event => { if ((event.target as Element).closest('a')) { event.preventDefault(); } });
+async function subscribe(): Promise<void> {
+	while (true) {
+		try {
+			const response = await fetch(connection.endpoint + '/events', { headers: { 'x-core-agent-token': connection.token } }); if (!response.ok || !response.body) { throw new Error('Agent connection lost.'); }
+			const reader = response.body.pipeThrough(new TextDecoderStream()).getReader(); let buffer = '';
+			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); render(); } } }
+		} catch (cause) { error(cause); }
+		await new Promise(resolve => setTimeout(resolve, 2000));
+	}
+}
+try {
+	connection = native ? await invoke<Connection>('connection') : { endpoint: location.origin, token: location.hash.slice(1) };
+	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
+} catch (cause) { error(cause); }
