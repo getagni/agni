@@ -33,6 +33,32 @@ function toolSummary(message: Message): string {
 	const short = typeof target === 'string' ? ` · ${target.length > 90 ? target.slice(0, 87) + '…' : target}` : '';
 	return `${message.status === 'running' ? '◌' : message.status === 'error' ? '!' : '✓'} ${name}${short}`;
 }
+function toolActivityName(group: Message[]): string {
+	const names = new Set(group.map(message => (message.name || '').replace(/^coreAgent_/, '').replace(/^core_agent_/, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase()));
+	const only = (values: string[]): boolean => [...names].every(name => values.includes(name));
+	if (only(['read_file', 'list_dir'])) { return 'Read files'; }
+	if (only(['read_file', 'list_dir', 'grep_search'])) { return 'Explore files'; }
+	if (only(['web_search', 'web_fetch'])) { return 'Search web'; }
+	if (only(['replace_string_in_file', 'apply_patch'])) { return 'Edit files'; }
+	if (only(['run_shell', 'run_shell_job'])) { return 'Run commands'; }
+	return group.length === 1 ? (group[0].name || 'Use tool').replace(/^coreAgent_/, '').replace(/^core_agent_/, '').replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : 'Use tools';
+}
+function toolActivity(group: Message[], openGroups: Set<string>, openTools: Set<string>): HTMLDetailsElement {
+	const details = document.createElement('details'); details.className = 'tool-activity'; details.id = `activity-${group[0].id}`; details.open = openGroups.has(details.id);
+	const summary = document.createElement('summary');
+	const status = document.createElement('span'); status.className = 'activity-status'; status.textContent = group.some(message => message.status === 'error') ? '!' : group.some(message => message.status === 'running') ? '◌' : '✓';
+	const name = document.createElement('span'); name.textContent = toolActivityName(group);
+	const count = document.createElement('span'); count.className = 'activity-count'; count.textContent = `${group.length} ${group.length === 1 ? 'call' : 'calls'}`;
+	summary.append(status, name, count); details.append(summary);
+	const entries = document.createElement('div'); entries.className = 'activity-entries';
+	for (const message of group) {
+		const entry = document.createElement('details'); entry.className = 'tool-entry'; entry.id = message.id; entry.open = openTools.has(message.id);
+		const heading = document.createElement('summary'); heading.textContent = toolSummary(message);
+		const pre = document.createElement('pre'); pre.textContent = JSON.stringify(message.parameters, null, 2) + (message.text ? '\n\n' + message.text : '');
+		entry.append(heading, pre); entries.append(entry);
+	}
+	details.append(entries); return details;
+}
 function setSidebar(hidden: boolean): void {
 	sidebarHidden = hidden;
 	element('sidebar').hidden = hidden;
@@ -80,17 +106,20 @@ function render(): void {
 	const contentKey = JSON.stringify([selected, task?.messages, task?.status]);
 	if (contentKey !== previousMessages) {
 		const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
-		const openTools = new Set(Array.from(messages.querySelectorAll<HTMLDetailsElement>('details[open][data-status="done"], details[open][data-status="error"]')).map(item => item.id));
+		const openGroups = new Set(Array.from(messages.querySelectorAll<HTMLDetailsElement>('details.tool-activity[open]')).map(item => item.id));
+		const openTools = new Set(Array.from(messages.querySelectorAll<HTMLDetailsElement>('details.tool-entry[open]')).map(item => item.id));
 		previousMessages = contentKey;
 		messages.replaceChildren();
 		if (!task?.messages.length) { messages.innerHTML = empty; element('empty-open').onclick = () => void openProject(); }
-		for (const message of task?.messages || []) {
+		const items = task?.messages || [];
+		for (let index = 0; index < items.length; index++) {
+			const message = items[index];
 			if (message.role === 'questions') {
 				messages.append(questionForm(task!, message));
 			} else if (message.role === 'tool') {
-				const details = document.createElement('details'); details.id = message.id; details.dataset.status = message.status; details.open = message.status === 'running' || openTools.has(message.id);
-				const summary = document.createElement('summary'); summary.textContent = toolSummary(message);
-				const pre = document.createElement('pre'); pre.textContent = JSON.stringify(message.parameters, null, 2) + (message.text ? '\n\n' + message.text : ''); details.append(summary, pre); messages.append(details);
+				const group = [message];
+				while (items[index + 1]?.role === 'tool') { group.push(items[++index]); }
+				messages.append(toolActivity(group, openGroups, openTools));
 			} else {
 			const node = document.createElement('div'); node.className = `message ${message.role}`;
 				if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
