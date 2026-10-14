@@ -2,7 +2,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.includes('-h')) {
-	console.log('core-agent [--cwd PATH] [--model MODEL] [--read-only] --prompt PROMPT\n--check-startup measures module readiness without model or workspace I/O.\nUses CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN. Run with px0 -agent "core-agent --prompt {prompt}".');
+	console.log('core-agent [--cwd PATH] [--model MODEL] [--read-only] [--autopilot] --prompt PROMPT\n--swebench-instance PATH.json [--swebench-output PATH.json] [--timeout-ms N] runs SWE-bench task instances headlessly and emits prediction records.\n--check-startup measures module readiness without model or workspace I/O.\nUses CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN. Run with px0 -agent "core-agent --prompt {prompt}".');
 } else if (args.includes('--version')) {
 	console.log('core-agent 0.1.0');
 } else {

@@ -61,12 +61,12 @@ export class NativeAgentSession {
 	get running(): boolean { return !!this.cancellation; }
 	cancel(): void { this.cancellation?.cancel(); }
 
-	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true): Promise<ICoreAgentHarnessResult> {
+	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true, autopilot = false): Promise<ICoreAgentHarnessResult> {
 		if (this.running) { throw new Error('This task is already running.'); }
 		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Configure your model endpoint and API token in Settings.'); }
 		const source = this.cancellation = new CancellationTokenSource();
 		const folder = new WorkspaceFolder({ uri: Resource.file(this.cwd), name: basename(this.cwd), index: 0 });
-		const nativeTools = createTools(this.cwd, readOnly, questions => emit({ type: 'questions', id: randomUUID(), questions }), webSearchEnabled);
+		const nativeTools = createTools(this.cwd, readOnly, questions => emit({ type: 'questions', id: randomUUID(), questions }), webSearchEnabled, autopilot);
 		let currentMessages: AgentMessage[] | undefined;
 		let responseParts: ResponsePart[] = [];
 		let lastRequestLength = 0;

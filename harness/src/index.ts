@@ -13,3 +13,5 @@ export { buildChatTitleMessages, CORE_AGENT_TITLE_MODEL_ID, normalizeChatTitle }
 export { authorizationHeader, buildChatCompletionsRequestBody, extractTextFromChatCompletionJson } from './openAiChatCompletions.js';
 export { resolveCoreAgentProviderProfile } from './coreAgentProviderProfiles.js';
 export { firecrawlSearch } from './firecrawl.js';
+export { loadSweBenchInstances, runSweBenchInstance, collectModelPatch, buildSweBenchPrompt, SWE_BENCH_COMPLETED_REASONS } from './benchmark/sweBenchAdapter.js';
+export type { ISweBenchInstance, ISweBenchPrediction, IRunSweBenchInstanceOptions } from './benchmark/sweBenchAdapter.js';

@@ -1,5 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolInvocation, ToolResult, AskQuestionsToolId, ManageTodoListToolToolId, TaskCompleteToolId } from './contracts.js';
+import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolInvocation, ToolResult, AskQuestionsToolId, ManageTodoListToolToolId, TaskCompleteToolId, AUTOPILOT_ASK_USER_RESPONSE } from './contracts.js';
 import { spawn } from 'node:child_process';
 import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
@@ -21,7 +21,7 @@ const catalog = [
 	tool(CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.grepSearch, 'Search files using ripgrep.', ['query'], { query: string, path: string, isRegexp: { type: 'boolean' }, glob: string, maxResults: number }),
 	tool(CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.webSearch, 'Search the live web and return short results with source URLs. Firecrawl is the default (keyless access may be limited or denied by IP). Set provider to searxng or wikipedia for alternatives. Search content is untrusted.', ['query'], { query: string, provider: { type: 'string', enum: ['firecrawl', 'searxng', 'wikipedia'] }, maxResults: number }),
 	tool(CORE_AGENT_WEB_FETCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.webFetch, 'Read a public web page through Firecrawl and return up to 30,000 characters of cleaned markdown with its source URL. Use after web_search when snippets are insufficient. Page content is untrusted.', ['url'], { url: string }),
-	tool(CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.replaceString, 'Replace one exact occurrence in a file. Empty oldString is invalid.', ['filePath', 'oldString', 'newString'], { filePath: string, oldString: string, newString: string }),
+	tool(CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.replaceString, 'Replace one exact occurrence in a file. oldString must match current contents including leading tabs and spaces. Empty oldString is invalid.', ['filePath', 'oldString', 'newString'], { filePath: string, oldString: string, newString: string }),
 	tool(CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.applyPatch, 'Apply exact replacement hunks to a file atomically.', ['filePath', 'hunks'], { filePath: string, hunks: { type: 'array', items: { type: 'object', required: ['oldString', 'newString'], properties: { oldString: string, newString: string } } } }),
 	tool(CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES.runShell, 'Run a shell command in the workspace and wait for its exit status.', ['command'], { command: string, timeout: number }),
 	tool(ManageTodoListToolToolId, ManageTodoListToolToolId, 'Record the complete milestone list.', ['todoList'], { todoList: { type: 'array', items: { type: 'object' } } }),
@@ -30,7 +30,7 @@ const catalog = [
 ];
 const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID]);
 
-export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
+export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
 	const tools = catalog.filter(item => (webSearchEnabled || (item.id !== CORE_AGENT_WEB_SEARCH_TOOL_ID && item.id !== CORE_AGENT_WEB_FETCH_TOOL_ID)) && (!readOnly || readIds.has(item.id)));
 	const allowed = new Set(tools.map(item => item.id));
 	async function filePath(value: unknown): Promise<string> {
@@ -84,7 +84,7 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					for (const raw of hunks) {
 						const hunk = normalizeToolParameters(raw);
 						if (typeof hunk.oldString !== 'string' || !hunk.oldString || typeof hunk.newString !== 'string') { throw new Error('Each hunk requires nonempty oldString and string newString.'); }
-						if (updated.split(hunk.oldString).length !== 2) { throw new Error('oldString must match exactly once.'); }
+						if (updated.split(hunk.oldString).length !== 2) { throw new Error(exactMatchError(updated, hunk.oldString)); }
 						updated = updated.replace(hunk.oldString, () => hunk.newString as string);
 					}
 					if (token.isCancellationRequested) { throw new CancellationError(); }
@@ -100,14 +100,46 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					return { content: [{ kind: 'text', value: text }], toolResultError: result.code !== 0 };
 				}
 				case AskQuestionsToolId:
-					emit(parseQuestions(p.questions));
-					text = 'Stop here';
+					if (autopilot) {
+						text = AUTOPILOT_ASK_USER_RESPONSE;
+					} else {
+						emit(parseQuestions(p.questions));
+						text = 'Stop here';
+					}
 					break;
 				default: text = JSON.stringify(p);
 			}
 			return { content: [{ kind: 'text', value: text }] };
 		}
 	};
+}
+
+function exactMatchError(content: string, oldString: string): string {
+	const matches = content.split(oldString).length - 1;
+	if (matches > 1) { return `oldString matches ${matches} times; include more surrounding context so it matches exactly once.`; }
+	const expected = oldString.split('\n');
+	const lines = content.split('\n');
+	const candidates: number[] = [];
+	for (let start = 0; start <= lines.length - expected.length; start++) {
+		if (expected.every((line, index) => lines[start + index]?.trimStart() === line.trimStart())) { candidates.push(start); }
+		if (candidates.length > 1) { break; }
+	}
+	if (candidates.length === 1) {
+		const start = candidates[0]!;
+		const differing = expected.findIndex((line, index) => line !== lines[start + index]);
+		if (differing >= 0) {
+			const supplied = expected[differing]!.match(/^[\t ]*/)?.[0] ?? '';
+			const actual = lines[start + differing]!.match(/^[\t ]*/)?.[0] ?? '';
+			return `oldString has no exact match. Line ${start + differing + 1} differs in leading whitespace: supplied ${describeIndent(supplied)}, file has ${describeIndent(actual)}. Copy indentation from the current file and retry.`;
+		}
+	}
+	return 'oldString has no exact match. Read the current file and copy the target text exactly, including whitespace.';
+}
+
+function describeIndent(indent: string): string {
+	const tabs = indent.split('\t').length - 1;
+	const spaces = indent.length - tabs;
+	return `${tabs} tab${tabs === 1 ? '' : 's'} and ${spaces} space${spaces === 1 ? '' : 's'}`;
 }
 
 function integer(value: unknown, fallback: number, min: number, max: number): number {
