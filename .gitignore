@@ -8,6 +8,8 @@ dist/
 !.env.local.example
 .build/
 .core-agent-desktop/
+/.agents/
+/docs/
 desktop/src-tauri/target/
 desktop/src-tauri/resources/
 desktop/src-tauri/gen/
