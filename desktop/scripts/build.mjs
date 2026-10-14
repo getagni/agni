@@ -18,7 +18,7 @@ await writeFile('dist/runtime/package.json', '{"type":"module"}\n');
 await cp('licenses', 'src-tauri/resources/licenses', { recursive: true });
 await cp('dist/runtime', 'src-tauri/resources/runtime', { recursive: true });
 await mkdir('src-tauri/resources/bin', { recursive: true });
-const px0 = process.env.PX0_BINARY || resolve(root, '../../.build/core-agent-desktop/px0');
+const px0 = process.env.PX0_BINARY || resolve(root, '../.build/core-agent-desktop/px0');
 try { await access(px0); } catch { throw new Error('Set PX0_BINARY to your px0 executable before building.'); }
 await copyFile(px0, 'src-tauri/resources/bin/px0');
 await copyFile(process.execPath, 'src-tauri/resources/bin/node');

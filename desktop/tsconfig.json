@@ -1,5 +1,5 @@
 {
-  "extends": "../core-agent/tsconfig.json",
+  "extends": "../harness/tsconfig.json",
   "compilerOptions": { "rootDir": "..", "noEmit": true },
   "include": ["src/**/*.ts"]
 }

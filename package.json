@@ -5,8 +5,8 @@
   "type": "module",
   "license": "MIT",
   "workspaces": [
-    "packages/core-agent",
-    "packages/core-agent-desktop"
+    "harness",
+    "desktop"
   ],
   "engines": {
     "node": ">=22"

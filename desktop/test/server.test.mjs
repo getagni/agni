@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +96,47 @@ test('opening a project loads its Grafana configuration and clears it on switch'
 	assert.equal((await app.api('/state')).settings.telemetry, true);
 	await app.api('/workspace', { path: second });
 	assert.equal((await app.api('/state')).settings.telemetry, false);
+	await app.stop();
+});
+
+test('multiple projects and task model choices survive restart', { timeout: 10000 }, async t => {
+	const first = await mkdtemp(join(tmpdir(), 'core-desktop-project-a-'));
+	const second = await mkdtemp(join(tmpdir(), 'core-desktop-project-b-'));
+	const firstPath = await realpath(first);
+	const secondPath = await realpath(second);
+	t.after(() => rm(first, { recursive: true, force: true }));
+	t.after(() => rm(second, { recursive: true, force: true }));
+	let app = await launch(first, 'http://127.0.0.1:12345/chat', false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: first });
+	const firstTask = await app.api('/tasks', { model: 'openai/gpt-4o' });
+	await app.api('/workspace', { path: second });
+	const secondTask = await app.api('/tasks', {});
+	let state = await app.api('/state');
+	assert.deepEqual(state.projects, [firstPath, secondPath]);
+	assert.equal(state.tasks.find(task => task.id === firstTask.id).model, 'openai/gpt-4o');
+	assert.equal(state.tasks.find(task => task.id === secondTask.id).cwd, secondPath);
+	await app.stop();
+	app = await launch(first, 'http://127.0.0.1:12345/chat', false);
+	state = await app.api('/state');
+	assert.deepEqual(state.projects, [firstPath, secondPath]);
+	assert.equal(state.workspace, secondPath);
+	assert.equal(state.tasks.find(task => task.id === firstTask.id).model, 'openai/gpt-4o');
+	await app.stop();
+});
+
+test('unreadable optional telemetry file does not block opening a project', { timeout: 10000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-unreadable-env-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const env = join(dir, '.env.local');
+	await writeFile(env, 'AGENTO11Y_ENDPOINT=http://127.0.0.1:12345\n');
+	await chmod(env, 0o000);
+	const app = await launch(dir, 'http://127.0.0.1:12345/chat', false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const state = await app.api('/state');
+	assert.equal(state.workspace, await realpath(dir));
+	assert.equal(state.settings.telemetry, false);
 	await app.stop();
 });
 

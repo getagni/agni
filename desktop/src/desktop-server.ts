@@ -22,25 +22,28 @@ const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_
 const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
 let tasks: SavedTask[] = [];
 let workspace = process.env.CORE_AGENT_WORKSPACE || '';
+let projects: string[] = [];
 let model = CORE_AGENT_DEFAULT_MODEL_ID;
 let reviewUrl = '';
 let reviewError = '';
 let closing = false;
 try {
-	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; workspace: string; model: string; endpoint?: string };
+	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; projects?: string[]; workspace: string; model: string; endpoint?: string };
 	if (!Array.isArray(saved.tasks)) { throw new Error('Invalid saved task list.'); }
 	tasks = saved.tasks;
 	workspace ||= saved.workspace;
+	projects = [...new Set([...(saved.projects || []), ...tasks.map(task => task.cwd), saved.workspace].filter(Boolean))];
 	model = saved.model || model;
 	if (saved.endpoint) { process.env.CUSTOM_LLM_URL ||= saved.endpoint; }
 	for (const task of tasks) { if (task.status === 'running') { task.status = 'stopped'; task.messages.push({ id: randomUUID(), role: 'notice', text: 'The app closed during this turn. Send a message to continue.' }); } }
 } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { console.error('Could not restore saved tasks:', error); } }
+if (workspace && !projects.includes(workspace)) { projects.unshift(workspace); }
 function state(): DesktopState {
-	return { tasks: tasks.map(({ history: _history, ...task }) => task), workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID) } };
+	return { tasks: tasks.map(({ history: _history, ...task }) => task), projects, workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID) } };
 }
 let saving = Promise.resolve();
 function save(): Promise<void> {
-	const content = JSON.stringify({ tasks, workspace, model, endpoint: process.env.CUSTOM_LLM_URL });
+	const content = JSON.stringify({ tasks, projects, workspace, model, endpoint: process.env.CUSTOM_LLM_URL });
 	saving = saving.catch(() => {}).then(async () => { const file = join(dataDir, 'sessions.json'); await writeFile(file + '.tmp', content, { mode: 0o600 }); await rename(file + '.tmp', file); });
 	return saving;
 }
@@ -50,7 +53,11 @@ function changed(): void { pending ??= setTimeout(() => { pending = undefined; b
 async function configureWorkspaceTelemetry(path: string): Promise<void> {
 	let file: Record<string, string | undefined> = {};
 	try { file = parseEnv(await readFile(join(path, '.env.local'), 'utf8')); }
-	catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; } }
+	catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === 'EACCES' || code === 'EPERM') { console.warn(`Cannot read optional project telemetry settings: ${code}`); }
+		else if (code !== 'ENOENT') { throw error; }
+	}
 	const next = Object.fromEntries(telemetryKeys.map(key => [key, inheritedTelemetry[key] || file[key]]));
 	if (telemetryKeys.every(key => process.env[key] === next[key])) { return; }
 	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching Grafana configuration.'); }
@@ -65,6 +72,7 @@ async function openWorkspace(path: string): Promise<void> {
 	const canonical = await realpath(path);
 	if (!(await stat(canonical)).isDirectory()) { throw new Error('Choose a project folder.'); }
 	await configureWorkspaceTelemetry(canonical);
+	if (!projects.includes(canonical)) { projects.push(canonical); }
 	workspace = canonical; reviewUrl = ''; reviewError = ''; broadcast();
 	try { reviewUrl = await pane.start(workspace); } catch (error) { reviewError = String(error); }
 	await save(); broadcast();
@@ -136,7 +144,7 @@ const server = createServer(async (request, response) => {
 			await save(); broadcast();
 		} else if (pathname === '/tasks') {
 			if (!workspace) { throw new Error('Open a project first.'); }
-			const task: SavedTask = { id: randomUUID(), title: 'New task', cwd: workspace, model, readOnly: input.readOnly === true, status: 'idle', messages: [], history: [], updatedAt: Date.now() };
+			const task: SavedTask = { id: randomUUID(), title: 'New task', cwd: workspace, model: text(input.model).trim() || model, readOnly: input.readOnly === true, status: 'idle', messages: [], history: [], updatedAt: Date.now() };
 			tasks.unshift(task); await save(); broadcast(); result = { id: task.id };
 		} else {
 			const match = pathname.match(/^\/tasks\/([^/]+)\/(send|cancel)$/);
@@ -147,7 +155,7 @@ const server = createServer(async (request, response) => {
 				const prompt = text(input.prompt).trim(); if (!prompt) { throw new Error('Write a message first.'); }
 				if (task.status === 'running' || sessions.get(task.id)?.running) { throw new Error('This task is already running.'); }
 				if (!state().settings.configured) { throw new Error('Set your model endpoint and API token in Settings.'); }
-				task.model = model; task.readOnly = input.readOnly === true;
+				task.model = text(input.model).trim() || task.model || model; task.readOnly = input.readOnly === true;
 				const firstMessage = !task.messages.length;
 				const questionId = text(input.questionId);
 				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }

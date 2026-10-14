@@ -9,10 +9,10 @@ Inside the desktop app, px0 opens on Files with its inspector closed and does no
 From this repository:
 
 ```sh
-open "packages/core-agent-desktop/src-tauri/target/release/bundle/macos/Core Agent.app"
+open "desktop/src-tauri/target/release/bundle/macos/Core Agent.app"
 ```
 
-Click **Open Project**, then **Settings** to enter your complete OpenAI-compatible chat completions endpoint, API token, and model ID. Send a message. **Agent** mode can edit files and run shell commands; **Read Only** exposes file reading, listing, search, and questions. Use the stop button to cancel. Tasks and conversation context are restored after restarting the app. API tokens stay in memory and must be entered again after quitting.
+Click **Open Project** to add a folder. Opened projects and their tasks appear in the sidebar, which can be hidden from the header. Use **Settings** to enter your complete OpenAI-compatible chat completions endpoint, API token, and default model ID. Choose a model from the composer dropdown for each task; additional model IDs entered in Settings also appear there. **Agent** mode can edit files and run shell commands; **Read Only** exposes file reading, listing, search, and questions. Use the stop button to cancel. Projects, tasks, and conversation context are restored after restarting the app. API tokens stay in memory and must be entered again after quitting.
 
 Opening a project also loads its `AGENTO11Y_*` and `OTEL_EXPORTER_OTLP_*` settings from `<project>/.env.local`. Variables already present in the app's environment take precedence. Switching projects changes the telemetry configuration after any active task finishes. The Settings dialog shows whether Grafana is configured for the current project; it does not show or save the telemetry token.
 
@@ -24,7 +24,7 @@ To inherit model credentials or Grafana configuration already exported in a term
 
 ```sh
 CORE_AGENT_WORKSPACE="$PWD" \
-  "packages/core-agent-desktop/src-tauri/target/release/bundle/macos/Core Agent.app/Contents/MacOS/core-agent-desktop"
+  "desktop/src-tauri/target/release/bundle/macos/Core Agent.app/Contents/MacOS/core-agent-desktop"
 ```
 
 The app accepts `CUSTOM_LLM_URL` (complete chat completions URL), `CUSTOM_LLM_TOKEN`, and the existing `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, `AGENTO11Y_AUTH_TENANT_ID`, and optional `OTEL_EXPORTER_OTLP_ENDPOINT` variables. Set the model in Settings. Finder launches do not inherit terminal exports, but opening this repository loads its existing `.env.local` telemetry settings.
@@ -40,24 +40,24 @@ Prerequisites: repository dependencies, Node 22+, Rust stable, Xcode command-lin
 ```sh
 npm ci
 npm run build -w @core-agent/harness
-npm --prefix packages/core-agent-desktop run prepare:px0
-npm --prefix packages/core-agent-desktop run desktop:build
+npm run prepare:px0
+npm run desktop:build
 ```
 
-`prepare:px0` builds upstream px0 pinned to `02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0` into `.build/core-agent-desktop/px0`. Alternatively supply `PX0_BINARY=/absolute/path/to/px0` when building. File search is bundled from the desktop package's `@vscode/ripgrep` dependency (a standalone ripgrep binary distributor). `npm --prefix packages/core-agent-desktop run dev` rebuilds the frontend and service, then runs the Tauri development app.
+`prepare:px0` builds upstream px0 pinned to `02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0` into `.build/core-agent-desktop/px0`. Alternatively supply `PX0_BINARY=/absolute/path/to/px0` when building. File search is bundled from the desktop package's `@vscode/ripgrep` dependency (a standalone ripgrep binary distributor). `npm run dev` rebuilds the frontend and service, then runs the Tauri development app.
 
 The pinned px0 build applies [px0-embedded.patch](./px0-embedded.patch) to its web startup code. If supplying your own `PX0_BINARY`, build it with that patch to get the compact pane layout.
 
 ## Validate
 
 ```sh
-npm --prefix packages/core-agent-desktop run typecheck
-npm --prefix packages/core-agent-desktop run build
-PX0_BINARY="$PWD/.build/core-agent-desktop/px0" npm --prefix packages/core-agent-desktop test
-npm --prefix packages/core-agent run typecheck
-npm --prefix packages/core-agent run build
-PX0_BINARY="$PWD/.build/core-agent-desktop/px0" npm --prefix packages/core-agent test
-npm --prefix packages/core-agent run benchmark
+npm run build
+npm run typecheck
+PX0_BINARY="$PWD/.build/core-agent-desktop/px0" npm test
+npm --prefix harness run typecheck
+npm --prefix harness run build
+PX0_BINARY="$PWD/.build/core-agent-desktop/px0" npm --prefix harness test
+npm --prefix harness run benchmark
 ```
 
 The desktop test exercises the real shared loop, tool results, context restoration, cancellation, API authentication, and the real px0 embedding proxy. Standalone tests cover streaming and Grafana exports. On the development machine, 25 standalone startup samples measured ~21 ms median harness readiness and ~33 ms total process time; these are CLI measurements, not desktop-window paint times.

@@ -15,6 +15,9 @@ let previousMessages = '';
 let previousQuestion = '';
 let submitting = false;
 const drafts = new Map<string, string>();
+const expandedProjects = new Set<string>();
+let selectedModel = '';
+let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
 const native = '__TAURI_INTERNALS__' in window;
 async function api<T = Record<string, string>>(path: string, data?: object): Promise<T> {
 	const response = await fetch(connection.endpoint + path, { method: data ? 'POST' : 'GET', headers: { 'x-core-agent-token': connection.token, 'content-type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
@@ -22,22 +25,62 @@ async function api<T = Record<string, string>>(path: string, data?: object): Pro
 }
 function error(value: unknown): void { element('error').textContent = value instanceof Error ? value.message : String(value); }
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
+function modelChoice(): string { return element<HTMLSelectElement>('model-select').value || selectedModel || state.settings.model; }
+function toolSummary(message: Message): string {
+	const name = (message.name?.replace(/^coreAgent_/, '').replace(/^core_agent_/, '').replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || 'Tool').toLowerCase();
+	const parameters = message.parameters as Record<string, unknown> | undefined;
+	const target = ['filePath', 'path', 'command', 'query', 'pattern'].map(key => parameters?.[key]).find(value => typeof value === 'string');
+	const short = typeof target === 'string' ? ` · ${target.length > 90 ? target.slice(0, 87) + '…' : target}` : '';
+	return `${message.status === 'running' ? '◌' : message.status === 'error' ? '!' : '✓'} ${name}${short}`;
+}
+function setSidebar(hidden: boolean): void {
+	sidebarHidden = hidden;
+	element('sidebar').hidden = hidden;
+	element('show-sidebar').hidden = !hidden;
+	localStorage.setItem('core-agent-sidebar-hidden', String(hidden));
+}
+async function selectProject(path: string, taskId = ''): Promise<void> {
+	try {
+		if (path !== state.workspace) { await api('/workspace', { path }); state = await api<DesktopState>('/state'); }
+		drafts.set(selected, prompt.value);
+		selected = taskId || state.tasks.find(task => task.cwd === path)?.id || '';
+		prompt.value = drafts.get(selected) || '';
+		selectedModel = current()?.model || state.settings.model;
+		element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent';
+		element('error').textContent = '';
+		render();
+	} catch (cause) { error(cause); }
+}
 function render(): void {
 	const task = current();
 	element('project').textContent = state.workspace.split('/').pop() || 'No project open';
 	element('project').title = state.workspace;
 	element('task-title').textContent = task?.title || 'New task';
 	element('task-title').title = task?.title || 'New task';
-	element('model-label').textContent = state.settings.model;
+	const modelSelect = element<HTMLSelectElement>('model-select');
+	const models = [...new Set(['z-ai/glm-5.2', 'openai/gpt-4o', state.settings.model, current()?.model, selectedModel].filter((value): value is string => !!value))];
+	const modelValue = selectedModel || task?.model || state.settings.model;
+	modelSelect.replaceChildren(...models.map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value; return option; }));
+	modelSelect.value = modelValue;
+	modelSelect.disabled = task?.status === 'running';
+	element('sidebar').hidden = sidebarHidden; element('show-sidebar').hidden = !sidebarHidden;
 	element('connection-dot').classList.toggle('connected', state.settings.configured);
-	element('tasks').replaceChildren(...state.tasks.map(item => {
-		const button = document.createElement('button'); button.className = `task ${item.id === selected ? 'active' : ''} ${item.status}`; button.textContent = item.title; button.title = `${item.title}\n${item.cwd}`;
-		button.onclick = () => { drafts.set(selected, prompt.value); selected = item.id; prompt.value = drafts.get(selected) || ''; element<HTMLSelectElement>('mode').value = item.readOnly ? 'read' : 'agent'; render(); if (item.cwd !== state.workspace) { void api('/workspace', { path: item.cwd }).catch(error); } }; return button;
+	element('tasks').replaceChildren(...state.projects.map(path => {
+		const group = document.createElement('details'); group.className = 'project-group'; group.open = expandedProjects.has(path) || path === state.workspace;
+		group.ontoggle = () => { if (group.open) { expandedProjects.add(path); } else { expandedProjects.delete(path); } };
+		const heading = document.createElement('summary');
+		const project = document.createElement('button'); project.type = 'button'; project.className = `project ${path === state.workspace ? 'active' : ''}`; project.textContent = path.split('/').pop() || path; project.title = path;
+		project.onclick = event => { event.preventDefault(); void selectProject(path); }; heading.append(project); group.append(heading);
+		for (const item of state.tasks.filter(task => task.cwd === path)) {
+			const button = document.createElement('button'); button.className = `task ${item.id === selected ? 'active' : ''} ${item.status}`; button.textContent = item.title; button.title = `${item.title}\n${item.cwd}`;
+			button.onclick = () => void selectProject(path, item.id); group.append(button);
+		}
+		return group;
 	}));
 	const contentKey = JSON.stringify([selected, task?.messages, task?.status]);
 	if (contentKey !== previousMessages) {
 		const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
-		const open = new Set(Array.from(messages.querySelectorAll('details[open]')).map(item => item.id));
+		const openTools = new Set(Array.from(messages.querySelectorAll<HTMLDetailsElement>('details[open][data-status="done"], details[open][data-status="error"]')).map(item => item.id));
 		previousMessages = contentKey;
 		messages.replaceChildren();
 		if (!task?.messages.length) { messages.innerHTML = empty; element('empty-open').onclick = () => void openProject(); }
@@ -45,11 +88,11 @@ function render(): void {
 			if (message.role === 'questions') {
 				messages.append(questionForm(task!, message));
 			} else if (message.role === 'tool') {
-				const details = document.createElement('details'); details.id = message.id; details.open = open.has(message.id);
-				const summary = document.createElement('summary'); summary.textContent = `${message.status === 'running' ? '◌' : message.status === 'error' ? '!' : '✓'}  ${message.name?.replace(/^core_agent_/, '').replaceAll('_', ' ')}`;
+				const details = document.createElement('details'); details.id = message.id; details.dataset.status = message.status; details.open = message.status === 'running' || openTools.has(message.id);
+				const summary = document.createElement('summary'); summary.textContent = toolSummary(message);
 				const pre = document.createElement('pre'); pre.textContent = JSON.stringify(message.parameters, null, 2) + (message.text ? '\n\n' + message.text : ''); details.append(summary, pre); messages.append(details);
 			} else {
-				const node = document.createElement('div'); node.className = `message ${message.role}`;
+			const node = document.createElement('div'); node.className = `message ${message.role}`;
 				if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
 				else { node.textContent = message.text; } messages.append(node);
 			}
@@ -115,20 +158,23 @@ async function openProject(): Promise<void> {
 			element('error').textContent = '';
 			await api('/workspace', { path });
 			drafts.set(selected, prompt.value); selected = ''; prompt.value = '';
-			state = await api<DesktopState>('/state'); render();
+			state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render();
 		}
 	} catch (cause) { error(cause); }
 }
 async function newTask(): Promise<void> {
-	try { if (!state.workspace) { await openProject(); state = await api<DesktopState>('/state'); if (!state.workspace) { return; } } drafts.set(selected, prompt.value); const task = await api('/tasks', { readOnly: element<HTMLSelectElement>('mode').value === 'read' }); selected = task.id; prompt.value = ''; state = await api<DesktopState>('/state'); render(); prompt.focus(); } catch (cause) { error(cause); }
+	try { if (!state.workspace) { await openProject(); state = await api<DesktopState>('/state'); if (!state.workspace) { return; } } drafts.set(selected, prompt.value); const task = await api('/tasks', { readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() }); selected = task.id; prompt.value = ''; state = await api<DesktopState>('/state'); render(); prompt.focus(); } catch (cause) { error(cause); }
 }
 element('open-project').onclick = () => void openProject();
 element('new-task').onclick = () => void newTask();
+element('close-sidebar').onclick = () => setSidebar(true);
+element('show-sidebar').onclick = () => setSidebar(false);
+element<HTMLSelectElement>('model-select').onchange = () => { selectedModel = modelChoice(); };
 element('toggle-review').onclick = () => { element('review').hidden = !element('review').hidden; };
 element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
 element('settings').onclick = () => { element('settings-error').textContent = '';  element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; element<HTMLInputElement>('api-token').value = ''; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
-element('settings-form').onsubmit = async event => { event.preventDefault(); try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value }); element<HTMLInputElement>('api-token').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('settings-error').textContent = String(cause); } };
+element('settings-form').onsubmit = async event => { event.preventDefault(); try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('settings-error').textContent = String(cause); } };
 element('composer').onsubmit = async event => {
 	event.preventDefault(); if (submitting) { return; } submitting = true;
 	const value = prompt.value.trim();
@@ -136,7 +182,7 @@ element('composer').onsubmit = async event => {
 		if (current()?.status === 'running') { await api(`/tasks/${selected}/cancel`, {}); return; }
 		if (!value) { return; }
 		if (!selected) { await newTask(); if (!selected) { return; } }
-		element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read' }); prompt.value = ''; drafts.delete(selected);
+		element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() }); prompt.value = ''; drafts.delete(selected);
 	} catch (cause) { prompt.value ||= value; error(cause); } finally { submitting = false; }
 };
 prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
@@ -149,11 +195,11 @@ async function subscribe(): Promise<void> {
 			const response = await fetch(connection.endpoint + '/events', { headers: { 'x-core-agent-token': connection.token } }); if (!response.ok || !response.body) { throw new Error('Agent connection lost.'); }
 			const reader = response.body.pipeThrough(new TextDecoderStream()).getReader(); let buffer = '';
 			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); render(); } } }
-		} catch (cause) { error(cause); }
+		} catch { /* Brief event-stream disconnects are retried below. */ }
 		await new Promise(resolve => setTimeout(resolve, 2000));
 	}
 }
 try {
 	connection = native ? await invoke<Connection>('connection') : { endpoint: location.origin, token: location.hash.slice(1) };
-	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
+	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; selectedModel = current()?.model || state.settings.model; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
 } catch (cause) { error(cause); }

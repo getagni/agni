@@ -11,9 +11,9 @@ From this repository, with its development dependencies installed:
 
 ```sh
 npm ci
-npm run typecheck --prefix packages/core-agent
-npm run build --prefix packages/core-agent
-node packages/core-agent/dist/cli.js --help
+npm run typecheck --prefix harness
+npm run build --prefix harness
+node harness/dist/cli.js --help
 ```
 
 Set `CUSTOM_LLM_URL` to the complete Chat Completions endpoint and
@@ -23,7 +23,7 @@ with `--model`. Credentials come from the process environment; the CLI does not
 search for or load `.env` files.
 
 ```sh
-node packages/core-agent/dist/cli.js --cwd /path/to/repo --prompt 'Explain the request lifecycle'
+node harness/dist/cli.js --cwd /path/to/repo --prompt 'Explain the request lifecycle'
 ```
 
 Node 22 or newer and `rg` on PATH are required. The generated `dist/` directory is
@@ -92,11 +92,11 @@ do not certify authentication or ingestion in a live Grafana Cloud tenant.
 ## Validation and startup
 
 ```sh
-npm run typecheck --prefix packages/core-agent
-npm run build --prefix packages/core-agent
-npm test --prefix packages/core-agent
-PX0_BINARY=/absolute/path/to/px0 npm test --prefix packages/core-agent
-npm run benchmark --prefix packages/core-agent
+npm run typecheck --prefix harness
+npm run build --prefix harness
+npm test --prefix harness
+PX0_BINARY=/absolute/path/to/px0 npm test --prefix harness
+npm run benchmark --prefix harness
 ```
 
 The benchmark starts 25 fresh Node processes and reports median/p95 module-ready

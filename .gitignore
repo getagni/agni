@@ -8,9 +8,9 @@ dist/
 !.env.local.example
 .build/
 .core-agent-desktop/
-packages/core-agent-desktop/src-tauri/target/
-packages/core-agent-desktop/src-tauri/resources/
-packages/core-agent-desktop/src-tauri/gen/
+desktop/src-tauri/target/
+desktop/src-tauri/resources/
+desktop/src-tauri/gen/
 screenshots/
 .playwright-cli/
 .playwright-mcp/
