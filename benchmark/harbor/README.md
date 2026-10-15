@@ -32,3 +32,13 @@ Read `jobs/core-agent-install-smoke/result.json` and each trial's `exception.txt
 Set `CUSTOM_LLM_URL` to the complete OpenAI-compatible chat completions URL and `CUSTOM_LLM_TOKEN` in the **Harbor host process environment**. The adapter passes them only to the agent execution. Avoid `--ae CUSTOM_LLM_TOKEN=...` because Harbor records its job configuration. Then repeat the command above without `--install-only`, using a new job name.
 
 The adapter passes Harbor's instruction and task workdir to `core-agent` with `--autopilot --no-web-search`. Harbor enforces the task time limit and runs the verifier. Save the Harbor version, dataset version, model identifier, harness commit, tarball checksum, task inclusion list, and job result when comparing harnesses. Local job outputs and task downloads are ignored by Git.
+
+## Verified tasks 2–25
+
+From the repository root, run `benchmark/harbor/run_verified_2_25.py` with Harbor's Python interpreter. It pins the dataset digest and harness tarball checksum, records the selected task IDs under `jobs/`, and starts two trials at a time. If the job already has `config.json`, the same command invokes `harbor jobs resume`; Harbor keeps completed trial results and runs only missing trials. Keep the pinned tarball at `/private/tmp/core-agent-harness-0.1.0.tgz` for resume.
+
+```sh
+/Users/annanayagarwal/.local/share/uv/tools/harbor/bin/python benchmark/harbor/run_verified_2_25.py
+```
+
+Progress is saved in `jobs/core-agent-verified-2-25/result.json` and each trial directory's `result.json`. A completed trial can contain an exception, so check both `exception_info` and the verifier reward when reviewing results. The script loads model credentials from the ignored `.env.local` into the Harbor host process without putting them in its job config.

@@ -1,0 +1,73 @@
+# Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+"""Run or resume positions 2–25 of the pinned SWE-bench Verified Harbor dataset."""
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from dotenv import dotenv_values
+from harbor.registry.client.package import PackageDatasetClient
+
+
+ROOT = Path(__file__).resolve().parents[2]
+JOB_NAME = "core-agent-verified-2-25"
+DATASET = "swe-bench/swe-bench-verified"
+DATASET_DIGEST = "sha256:b934b0cc3dc800fe945eaf9f1623329db97ee3133c706d20644524c7759fb341"
+PACKAGE = Path("/private/tmp/core-agent-harness-0.1.0.tgz")
+PACKAGE_SHA256 = "87994a452481d0189675d59c29c898a0dc8268b89242104c0b866ad9f492321d"
+
+
+async def main() -> None:
+	if Path.cwd() != ROOT:
+		raise SystemExit(f"Run this script from {ROOT}")
+	if not PACKAGE.is_file() or hashlib.sha256(PACKAGE.read_bytes()).hexdigest() != PACKAGE_SHA256:
+		raise SystemExit("Pinned harness tarball is missing or has a different checksum")
+
+	secrets = dotenv_values(ROOT / ".env.local")
+	if not secrets.get("CUSTOM_LLM_URL") or not secrets.get("CUSTOM_LLM_TOKEN"):
+		raise SystemExit("CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN must be set in .env.local")
+
+	job_dir = ROOT / "jobs" / JOB_NAME
+	env = os.environ.copy()
+	env["CUSTOM_LLM_URL"] = str(secrets["CUSTOM_LLM_URL"])
+	env["CUSTOM_LLM_TOKEN"] = str(secrets["CUSTOM_LLM_TOKEN"])
+	env["PYTHONPATH"] = str(ROOT / "benchmark" / "harbor")
+	env["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
+
+	if (job_dir / "config.json").exists():
+		args = ["harbor", "jobs", "resume", "--job-path", str(job_dir)]
+	else:
+		metadata = await PackageDatasetClient().get_dataset_metadata(DATASET)
+		if metadata.version != DATASET_DIGEST or len(metadata.task_ids) != 500:
+			raise SystemExit("Harbor dataset version or size changed; task positions need review")
+		tasks = [task.get_name() for task in metadata.task_ids[1:25]]
+		selection = {
+			"dataset": DATASET,
+			"dataset_digest": DATASET_DIGEST,
+			"positions": "2-25 (one-based Harbor dataset order)",
+			"tasks": tasks,
+			"harbor_version": "0.24.0",
+			"harness_commit": "09a098f90c1",
+			"package_sha256": PACKAGE_SHA256,
+		}
+		job_dir.parent.mkdir(parents=True, exist_ok=True)
+		(job_dir.parent / f"{JOB_NAME}-selection.json").write_text(
+			json.dumps(selection, indent=2) + "\n"
+		)
+		args = [
+			"harbor", "run", "--dataset", DATASET, "--agent", "core_agent:CoreAgent",
+			"--model", "z-ai/glm-5.2", "--ak", f"package_path={PACKAGE}",
+			"--job-name", JOB_NAME, "--n-concurrent", "2", "--max-retries", "0",
+		]
+		for task in tasks:
+			args.extend(["--include-task-name", task])
+		args.extend(["--n-tasks", str(len(tasks))])
+
+	print(f"Harbor job: {job_dir}", flush=True)
+	os.execvpe(args[0], args, env)
+
+
+if __name__ == "__main__":
+	asyncio.run(main())
