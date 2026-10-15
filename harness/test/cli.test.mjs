@@ -121,6 +121,17 @@ test('read-only mode rejects unadvertised edits', async t => {
 	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file', 'web_fetch', 'web_search']);
 });
 
+test('headless run can disable web tools for a benchmark', async t => {
+	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Done.' }));
+	const result = await launch(f.cwd, ['--read-only', '--no-web-search', '--prompt', 'Inspect this workspace'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+	}).done;
+	assert.equal(result.code, 0, result.stderr);
+	const tools = f.requests[0].body.tools.map(item => item.function.name);
+	assert.ok(!tools.includes('web_search'));
+	assert.ok(!tools.includes('web_fetch'));
+});
+
 test('read-only agent searches the web through a configured SearXNG instance', async t => {
 	let turns = 0;
 	const f = await fixture(t, (path, _body, res) => {

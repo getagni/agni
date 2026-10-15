@@ -25,4 +25,9 @@ extensions/**/out/
 .claude/
 
 .tmp/
+__pycache__/
+jobs/
+logs/
+swe-bench-tasks/
+/z-ai__glm-5.2.astropy-12907.json
 /src/vs/base/browser/ui/codicons/codicon/codicon.ttf

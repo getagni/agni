@@ -14,6 +14,7 @@ export async function main(args: string[]): Promise<void> {
 	let prompt = '';
 	let readOnly = false;
 	let autopilot = false;
+	let webSearchEnabled = true;
 	let checkStartup = false;
 	let sweBenchInstance: string | undefined;
 	let sweBenchOutput: string | undefined;
@@ -23,6 +24,7 @@ export async function main(args: string[]): Promise<void> {
 			const arg = args[i];
 			if (arg === '--read-only') { readOnly = true; }
 			else if (arg === '--autopilot') { autopilot = true; }
+			else if (arg === '--no-web-search') { webSearchEnabled = false; }
 			else if (arg === '--check-startup') { checkStartup = true; }
 			else if (arg === '--cwd' || arg === '--model' || arg === '--prompt' || arg === '--swebench-instance' || arg === '--swebench-output' || arg === '--timeout-ms') {
 				const value = args[++i];
@@ -70,7 +72,7 @@ export async function main(args: string[]): Promise<void> {
 			const result = await session.run(prompt, model, readOnly, event => {
 				if (event.type === 'questions') { process.stdout.write(event.questions.map(question => `\n${question.question}\n${question.choices.map((choice, i) => `${i + 1}. ${choice.label}${choice.description ? ` — ${choice.description}` : ''}`).join('\n')}\n`).join('')); }
 				if (event.type === 'text' || event.type === 'notice') { process.stdout.write(event.text); }
-			}, true, autopilot);
+			}, webSearchEnabled, autopilot);
 			process.stdout.write('\n');
 			const reason = result.structuredOutcome?.stopReason;
 			if (cancelled) { process.exitCode = 130; }
