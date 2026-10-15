@@ -14,6 +14,17 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
 
+OBSERVABILITY_ENV_KEYS = (
+	"AGENTO11Y_ENDPOINT",
+	"AGENTO11Y_PROTOCOL",
+	"AGENTO11Y_AUTH_MODE",
+	"AGENTO11Y_AUTH_TENANT_ID",
+	"AGENTO11Y_AUTH_TOKEN",
+	"OTEL_EXPORTER_OTLP_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_HEADERS",
+)
+
+
 class CoreAgentOptions(InstalledAgentOptions):
 	package_path: str = Field(description="Absolute path to a built npm pack tarball on the Harbor host.")
 
@@ -71,6 +82,11 @@ class CoreAgent(BaseInstalledAgent):
 		model_token = self._get_env("CUSTOM_LLM_TOKEN")
 		if not model_url or not model_token:
 			raise ValueError("Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN in the Harbor host environment")
+		observability_env = {
+			key: value
+			for key in OBSERVABILITY_ENV_KEYS
+			if (value := self._get_env(key))
+		}
 		# Harbor starts the command in the task image's workdir. Resolve it there
 		# rather than assuming every benchmark uses /testbed.
 		workdir = environment.task_env_config.workdir
@@ -88,5 +104,5 @@ class CoreAgent(BaseInstalledAgent):
 				f"--autopilot --no-web-search --prompt {shlex.quote(instruction)}"
 			),
 			cwd=workdir,
-			env={"CUSTOM_LLM_URL": model_url, "CUSTOM_LLM_TOKEN": model_token},
+			env={"CUSTOM_LLM_URL": model_url, "CUSTOM_LLM_TOKEN": model_token, **observability_env},
 		)

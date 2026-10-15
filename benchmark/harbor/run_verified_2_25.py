@@ -33,6 +33,13 @@ async def main() -> None:
 	env = os.environ.copy()
 	env["CUSTOM_LLM_URL"] = str(secrets["CUSTOM_LLM_URL"])
 	env["CUSTOM_LLM_TOKEN"] = str(secrets["CUSTOM_LLM_TOKEN"])
+	for key in (
+		"AGENTO11Y_ENDPOINT", "AGENTO11Y_PROTOCOL", "AGENTO11Y_AUTH_MODE",
+		"AGENTO11Y_AUTH_TENANT_ID", "AGENTO11Y_AUTH_TOKEN",
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
+	):
+		if secrets.get(key):
+			env[key] = str(secrets[key])
 	env["PYTHONPATH"] = str(ROOT / "benchmark" / "harbor")
 	env["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
 

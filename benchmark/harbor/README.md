@@ -31,6 +31,8 @@ Read `jobs/core-agent-install-smoke/result.json` and each trial's `exception.txt
 
 Set `CUSTOM_LLM_URL` to the complete OpenAI-compatible chat completions URL and `CUSTOM_LLM_TOKEN` in the **Harbor host process environment**. The adapter passes them only to the agent execution. Avoid `--ae CUSTOM_LLM_TOKEN=...` because Harbor records its job configuration. Then repeat the command above without `--install-only`, using a new job name.
 
+To export this run to Grafana Agent Observability, also provide `AGENTO11Y_ENDPOINT`, `AGENTO11Y_PROTOCOL`, `AGENTO11Y_AUTH_MODE`, `AGENTO11Y_AUTH_TENANT_ID`, `AGENTO11Y_AUTH_TOKEN`, `OTEL_EXPORTER_OTLP_ENDPOINT`, and `OTEL_EXPORTER_OTLP_HEADERS` in the Harbor host process environment. The adapter forwards them only to agent execution; do not pass tokens or OTLP headers with Harbor `--ae`, which persists them in the job config. The batch runner below reads these values from the ignored `.env.local`.
+
 The adapter passes Harbor's instruction and task workdir to `core-agent` with `--autopilot --no-web-search`. Harbor enforces the task time limit and runs the verifier. Save the Harbor version, dataset version, model identifier, harness commit, tarball checksum, task inclusion list, and job result when comparing harnesses. Local job outputs and task downloads are ignored by Git.
 
 ## Verified tasks 2–25
