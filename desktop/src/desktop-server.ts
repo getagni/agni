@@ -20,12 +20,17 @@ const runs = new Set<Promise<void>>();
 const pane = new Px0Pane();
 const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_AUTH_TENANT_ID', 'AGENTO11Y_AUTH_MODE', 'AGENTO11Y_PROTOCOL', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'] as const;
 const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
+const inheritedModelUrl = process.env.CUSTOM_LLM_URL;
+const inheritedModelToken = process.env.CUSTOM_LLM_TOKEN;
 const inheritedFirecrawlKey = process.env.FIRECRAWL_API_KEY;
+let enteredModelUrl: string | undefined;
+let enteredModelToken: string | undefined;
 let enteredFirecrawlKey: string | undefined;
 let tasks: SavedTask[] = [];
 let workspace = process.env.CORE_AGENT_WORKSPACE || '';
 let projects: string[] = [];
 let model = CORE_AGENT_DEFAULT_MODEL_ID;
+let savedEndpoint: string | undefined;
 let webSearchEnabled = false;
 let webSearchStatus: 'unchecked' | 'ready' | 'error' = 'unchecked';
 let webSearchMessage = '';
@@ -44,7 +49,8 @@ try {
 	projects = [...new Set([...(saved.projects || []), ...tasks.map(task => task.cwd), saved.workspace].filter(Boolean))];
 	model = saved.model || model;
 	webSearchEnabled = saved.webSearchEnabled === true;
-	if (saved.endpoint) { process.env.CUSTOM_LLM_URL ||= saved.endpoint; }
+	savedEndpoint = saved.endpoint;
+	if (savedEndpoint) { process.env.CUSTOM_LLM_URL ||= savedEndpoint; }
 	if (saved.firecrawlUrl) { process.env.FIRECRAWL_API_URL ||= saved.firecrawlUrl; }
 	for (const task of tasks) { if (task.status === 'running') { task.status = 'stopped'; task.messages.push({ id: randomUUID(), role: 'notice', text: 'The app closed during this turn. Send a message to continue.' }); } }
 } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { console.error('Could not restore saved tasks:', error); } }
@@ -73,25 +79,31 @@ function verifyConfiguredWebSearch(): void {
 		webSearchStatus = 'error'; webSearchMessage = error instanceof Error ? error.message : String(error); broadcast();
 	});
 }
-async function configureWorkspaceTelemetry(path: string): Promise<void> {
+async function configureWorkspaceEnvironment(path: string): Promise<void> {
 	let file: Record<string, string | undefined> = {};
 	try { file = parseEnv(await readFile(join(path, '.env.local'), 'utf8')); }
 	catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
-		if (code === 'EACCES' || code === 'EPERM') { console.warn(`Cannot read optional project telemetry settings: ${code}`); }
+		if (code === 'EACCES' || code === 'EPERM') { console.warn(`Cannot read optional project environment settings: ${code}`); }
 		else if (code !== 'ENOENT') { throw error; }
 	}
 	const next = Object.fromEntries(telemetryKeys.map(key => [key, inheritedTelemetry[key] || file[key]]));
 	const telemetryChanged = !telemetryKeys.every(key => process.env[key] === next[key]);
+	const modelUrl = enteredModelUrl || inheritedModelUrl || file.CUSTOM_LLM_URL || savedEndpoint;
+	const modelToken = enteredModelToken || inheritedModelToken || file.CUSTOM_LLM_TOKEN;
 	const firecrawlKey = enteredFirecrawlKey || inheritedFirecrawlKey || file.FIRECRAWL_API_KEY;
 	const firecrawlChanged = process.env.FIRECRAWL_API_KEY !== firecrawlKey;
-	if (!telemetryChanged && !firecrawlChanged) { return; }
+	if (!telemetryChanged && !firecrawlChanged && process.env.CUSTOM_LLM_URL === modelUrl && process.env.CUSTOM_LLM_TOKEN === modelToken) { return; }
 	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching project configuration.'); }
 	if (telemetryChanged) { await shutdownNativeObservability(); }
 	for (const key of telemetryKeys) {
 		if (next[key]) { process.env[key] = next[key]; }
 		else { delete process.env[key]; }
 	}
+	if (modelUrl) { process.env.CUSTOM_LLM_URL = modelUrl; }
+	else { delete process.env.CUSTOM_LLM_URL; }
+	if (modelToken) { process.env.CUSTOM_LLM_TOKEN = modelToken; }
+	else { delete process.env.CUSTOM_LLM_TOKEN; }
 	if (firecrawlKey) { process.env.FIRECRAWL_API_KEY = firecrawlKey; }
 	else { delete process.env.FIRECRAWL_API_KEY; }
 	if (firecrawlChanged) { verifyConfiguredWebSearch(); }
@@ -100,7 +112,7 @@ async function openWorkspace(path: string): Promise<void> {
 	if (closing) { return; }
 	const canonical = await realpath(path);
 	if (!(await stat(canonical)).isDirectory()) { throw new Error('Choose a project folder.'); }
-	await configureWorkspaceTelemetry(canonical);
+	await configureWorkspaceEnvironment(canonical);
 	if (!projects.includes(canonical)) { projects.push(canonical); }
 	workspace = canonical; reviewUrl = ''; reviewError = ''; broadcast();
 	try { reviewUrl = await pane.start(workspace); } catch (error) { reviewError = String(error); }
@@ -179,8 +191,8 @@ const server = createServer(async (request, response) => {
 					throw new Error(`${message} Add a Firecrawl API key or use a working self-hosted server, then save again.`);
 				}
 			}
-			process.env.CUSTOM_LLM_URL = endpoint.href;
-			if (text(input.token)) { process.env.CUSTOM_LLM_TOKEN = text(input.token); }
+			enteredModelUrl = endpoint.href; process.env.CUSTOM_LLM_URL = enteredModelUrl;
+			if (text(input.token)) { enteredModelToken = text(input.token); process.env.CUSTOM_LLM_TOKEN = enteredModelToken; }
 			process.env.FIRECRAWL_API_URL = firecrawlUrl.href;
 			if (text(input.firecrawlKey)) { enteredFirecrawlKey = text(input.firecrawlKey); process.env.FIRECRAWL_API_KEY = enteredFirecrawlKey; }
 			model = text(input.model) || model;

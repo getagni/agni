@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,10 +11,11 @@ const runtime = process.env.CORE_AGENT_TEST_RUNTIME || fileURLToPath(new URL('..
 const px0 = process.env.PX0_BINARY;
 const token = 'test-desktop-secret';
 async function waitFor(predicate) { for (let i = 0; i < 150; i++) { const result = await predicate(); if (result) { return result; } await new Promise(resolve => setTimeout(resolve, 30)); } throw new Error('Timed out'); }
-async function launch(dir, endpoint, inheritTelemetry = true) {
+async function launch(dir, endpoint, inheritTelemetry = true, inheritModel = true) {
 	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_|FIRECRAWL_)/.test(key)));
 	const telemetry = inheritTelemetry ? { AGENTO11Y_ENDPOINT: new URL(endpoint).origin, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test', OTEL_EXPORTER_OTLP_ENDPOINT: new URL(endpoint).origin } : {};
-	const child = spawn(process.env.CORE_AGENT_TEST_NODE || process.execPath, [runtime], { env: { ...clean, CORE_AGENT_DATA_DIR: dir, CORE_AGENT_DESKTOP_TOKEN: token, CORE_AGENT_PX0: px0 || '/missing-px0', CORE_AGENT_PARENT_PIPE: '1', CUSTOM_LLM_URL: endpoint, CUSTOM_LLM_TOKEN: 'test', ...telemetry }, stdio: ['pipe', 'pipe', 'pipe'] });
+	const modelEnvironment = inheritModel ? { CUSTOM_LLM_URL: endpoint, CUSTOM_LLM_TOKEN: 'test' } : {};
+	const child = spawn(process.env.CORE_AGENT_TEST_NODE || process.execPath, [runtime], { env: { ...clean, CORE_AGENT_DATA_DIR: dir, CORE_AGENT_DESKTOP_TOKEN: token, CORE_AGENT_PX0: px0 || '/missing-px0', CORE_AGENT_PARENT_PIPE: '1', ...modelEnvironment, ...telemetry }, stdio: ['pipe', 'pipe', 'pipe'] });
 	let stderr = ''; child.stderr.on('data', data => { stderr += data; });
 	const done = new Promise(resolve => child.on('exit', resolve));
 	const port = await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error(stderr)), 5000); child.stdout.once('data', chunk => { clearTimeout(timer); resolve(JSON.parse(String(chunk).split('\n')[0]).port); }); child.on('error', reject); });
@@ -96,6 +97,27 @@ test('opening a project loads its Grafana configuration and clears it on switch'
 	assert.equal((await app.api('/state')).settings.telemetry, true);
 	await app.api('/workspace', { path: second });
 	assert.equal((await app.api('/state')).settings.telemetry, false);
+	await app.stop();
+});
+
+test('project model credentials load from .env.local after restart and clear on switch', { timeout: 10000 }, async t => {
+	const first = await mkdtemp(join(tmpdir(), 'core-desktop-model-a-'));
+	const second = await mkdtemp(join(tmpdir(), 'core-desktop-model-b-'));
+	t.after(() => rm(first, { recursive: true, force: true }));
+	t.after(() => rm(second, { recursive: true, force: true }));
+	const endpoint = 'http://127.0.0.1:12345/chat';
+	await writeFile(join(first, '.env.local'), `export CUSTOM_LLM_URL=${endpoint}\nexport CUSTOM_LLM_TOKEN=project-secret\n`);
+	let app = await launch(first, endpoint, false, false);
+	t.after(() => app.child.kill());
+	assert.equal((await app.api('/state')).settings.configured, false);
+	await app.api('/workspace', { path: first });
+	assert.equal((await app.api('/state')).settings.configured, true);
+	await app.stop();
+	assert.doesNotMatch(await readFile(join(first, 'sessions.json'), 'utf8'), /project-secret/);
+	app = await launch(first, endpoint, false, false);
+	await waitFor(async () => (await app.api('/state')).settings.configured);
+	await app.api('/workspace', { path: second });
+	assert.equal((await app.api('/state')).settings.configured, false);
 	await app.stop();
 });
 
