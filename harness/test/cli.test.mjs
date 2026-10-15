@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +49,26 @@ test('help and startup do not need credentials or a workspace', async () => {
 	assert.match(help.stdout, /px0 -agent/);
 	assert.equal(ready.code, 0);
 	assert.ok(JSON.parse(ready.stdout).readyMs > 0);
+});
+
+test('SWE-bench CLI writes a failed prediction and exits nonzero for an incomplete run', async t => {
+	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'I cannot verify this fix.' }));
+	await writeFile(join(f.cwd, 'app.py'), 'def add(a, b):\n    return a - b\n');
+	for (const args of [['init', '-q'], ['config', 'user.email', 'test@example.com'], ['config', 'user.name', 'Test'], ['add', '-A'], ['commit', '-q', '-m', 'base']]) {
+		const result = spawnSync('git', args, { cwd: f.cwd, encoding: 'utf8' });
+		assert.equal(result.status, 0, result.stderr);
+	}
+	const instancePath = join(f.cwd, 'instance.json');
+	const predictionPath = join(f.cwd, 'prediction.json');
+	await writeFile(instancePath, JSON.stringify({ instance_id: 'x/y-1', repo: 'x/y', base_commit: 'HEAD', problem_statement: 'Fix add.' }));
+	const result = await launch(f.cwd, ['--swebench-instance', instancePath, '--swebench-output', predictionPath, '--cwd', f.cwd, '--read-only'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+	}).done;
+	assert.equal(result.code, 1, result.stderr);
+	const [prediction] = JSON.parse(await readFile(predictionPath, 'utf8'));
+	assert.equal(prediction.run_status, 'failed');
+	assert.equal(prediction.model_patch, '');
+	assert.match(result.stderr, /status=failed/);
 });
 
 test('fragmented SSE tool call, instruction discovery, and all Grafana export channels', async t => {

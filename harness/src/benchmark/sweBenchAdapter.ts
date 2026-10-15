@@ -20,6 +20,8 @@ export interface ISweBenchPrediction {
 	instance_id: string;
 	model_name_or_path: string;
 	model_patch: string;
+	/** Agent outcome; only the SWE-bench evaluator can determine whether the patch passes. */
+	run_status: 'ready_for_evaluation' | 'failed';
 	stop_reason?: string;
 	cancelled?: boolean;
 }
@@ -110,9 +112,7 @@ export interface IRunSweBenchInstanceOptions {
 }
 
 const COMPLETED_REASONS = new Set<CoreAgentHarnessStopReason>([
-	CoreAgentHarnessStopReason.Completed,
 	CoreAgentHarnessStopReason.CompletedVerified,
-	CoreAgentHarnessStopReason.BlockedUserInput,
 ]);
 
 /** Runs a single SWE-bench instance and returns the prediction record. */
@@ -140,6 +140,8 @@ export async function runSweBenchInstance(options: IRunSweBenchInstanceOptions):
 			instance_id: instance.instance_id,
 			model_name_or_path: model,
 			model_patch,
+			run_status: !cancelled && !result.errorDetails && stopReason === CoreAgentHarnessStopReason.CompletedVerified && model_patch.length > 0
+				? 'ready_for_evaluation' : 'failed',
 			stop_reason: stopReason,
 			cancelled,
 		};

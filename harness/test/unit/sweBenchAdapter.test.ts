@@ -142,8 +142,42 @@ test('runSweBenchInstance produces a prediction with the patch and completed rea
 		assert.equal(prediction.instance_id, 'foo/bar-123');
 		assert.equal(prediction.model_name_or_path, 'test-model');
 		assert.equal(prediction.stop_reason, CoreAgentHarnessStopReason.CompletedVerified);
+		assert.equal(prediction.run_status, 'ready_for_evaluation');
 		assert.ok(prediction.model_patch.length > 0);
 		assert.ok(prediction.model_patch.includes('return a + b'));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('runSweBenchInstance marks a circuit-breaker run failed even when it produced a patch', async () => {
+	const dir = await makeRepo();
+	try {
+		const instance: ISweBenchInstance = { instance_id: 'foo/bar-123', repo: 'foo/bar', base_commit: 'HEAD', problem_statement: 'Fix add.' };
+		const fakeSession = () => ({
+			run: async () => {
+				await writeFile(join(dir, 'app.py'), 'def add(a, b):\n    return a + b\n');
+				return { structuredOutcome: { stopReason: CoreAgentHarnessStopReason.CircuitBreaker } as never };
+			},
+			cancel: () => {},
+		});
+		const prediction = await runSweBenchInstance({ cwd: dir, instance, model: 'm', createSession: fakeSession });
+		assert.ok(prediction.model_patch.length > 0);
+		assert.equal(prediction.stop_reason, CoreAgentHarnessStopReason.CircuitBreaker);
+		assert.equal(prediction.run_status, 'failed');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('runSweBenchInstance does not treat completion without a patch as ready for evaluation', async () => {
+	const dir = await makeRepo();
+	try {
+		const instance: ISweBenchInstance = { instance_id: 'foo/bar-123', repo: 'foo/bar', base_commit: 'HEAD', problem_statement: 'Fix add.' };
+		const fakeSession = () => ({ run: async () => ({ structuredOutcome: { stopReason: CoreAgentHarnessStopReason.CompletedVerified } as never }), cancel: () => {} });
+		const prediction = await runSweBenchInstance({ cwd: dir, instance, model: 'm', createSession: fakeSession });
+		assert.equal(prediction.model_patch, '');
+		assert.equal(prediction.run_status, 'failed');
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -165,6 +199,7 @@ test('runSweBenchInstance cancels after timeout and flags cancelled', async () =
 		const prediction = await runSweBenchInstance({ cwd: dir, instance, model: 'm', timeoutMs: 20, createSession: fakeSession });
 		assert.equal(cancelled, true);
 		assert.equal(prediction.cancelled, true);
+		assert.equal(prediction.run_status, 'failed');
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}

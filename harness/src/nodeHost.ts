@@ -48,11 +48,12 @@ export async function main(args: string[]): Promise<void> {
 					if (event.type === 'text' || event.type === 'notice') { process.stderr.write(event.text); }
 				} });
 				predictions.push(prediction);
-				process.stderr.write(`\n[swebench] ${instance.instance_id}: stop=${prediction.stop_reason ?? 'unknown'} patch=${prediction.model_patch.length} bytes\n`);
+				process.stderr.write(`\n[swebench] ${instance.instance_id}: status=${prediction.run_status} stop=${prediction.stop_reason ?? 'unknown'} patch=${prediction.model_patch.length} bytes\n`);
 			}
 			const json = JSON.stringify(predictions, null, 2);
 			if (sweBenchOutput) { await writeFile(resolve(sweBenchOutput), json); }
 			else { process.stdout.write(json); }
+			if (predictions.some(prediction => prediction.run_status === 'failed')) { process.exitCode = 1; }
 			return;
 		}
 		if (!prompt.trim()) { throw new Error('Provide --prompt PROMPT.'); }
