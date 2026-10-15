@@ -180,6 +180,24 @@ test('a native replacement changes the file and is returned to the shared loop',
 	assert.ok(f.requests.some(r => r.body.messages.some(m => m.role === 'tool' && m.content === '1|updated')));
 });
 
+test('an earlier failed tool does not halt completion after a successful verification', async t => {
+	let turns = 0;
+	const f = await fixture(t, (_path, _body, res) => {
+		const messages = [
+			{ tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'updated' }, 'edit-1')] },
+			{ tool_calls: [call('run_shell', { command: 'exit 1' }, 'failed-check')] },
+			{ tool_calls: [call('run_shell', { command: 'printf "npm test passed\\n"' }, 'passed-check')] },
+			{ tool_calls: [call('task_complete', { summary: 'Updated and verified hello.txt' }, 'complete-1')] },
+		];
+		json(res, messages[Math.min(turns++, messages.length - 1)]);
+	});
+	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
+	const result = await launch(f.cwd, ['--prompt', 'Update hello.txt and verify the change.'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'updated');
+	assert.equal(f.requests.filter(request => request.path === '/chat').length, 4);
+});
+
 test('px0 launches the custom command and replays follow-up context', { skip: !process.env.PX0_BINARY, timeout: 15000 }, async t => {
 	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Hello from CoreAgentHarness.' }));
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');

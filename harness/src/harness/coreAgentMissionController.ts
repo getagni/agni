@@ -158,11 +158,6 @@ export class CoreAgentMissionController {
 			return { accepted: true, reason: 'Conversational task accepted.', terminal: CoreAgentMissionTerminalState.CompletedVerified };
 		}
 
-		const unresolved = [...this.evidence.values()].filter(entry => entry.isError);
-		if (unresolved.length && !this.waivedVerification) {
-			return { accepted: false, reason: `Unresolved tool errors remain (${unresolved.length}).` };
-		}
-
 		if (!this.waivedVerification && this.changedFiles.length && this.mode === CoreAgentHarnessMode.Agent) {
 			const postMutation = this._postMutationEvidence();
 			const hasVerification = postMutation.some(record => this._looksLikeVerification(record));

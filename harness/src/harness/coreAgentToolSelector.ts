@@ -68,7 +68,7 @@ function overlayCoreAgentToolData(tool: ToolDefinition): ToolDefinition {
 		return {
 			...tool,
 			toolReferenceName: CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete,
-			modelDescription: 'Signal verified completion of an autonomous task. Use when acceptance criteria are met and recorded tool results prove them. Do not use after unresolved errors, incomplete todos, or mutations without post-change verification unless the user waived checks. REQUIRED: summary.',
+			modelDescription: 'Signal verified completion of an autonomous task. Use when acceptance criteria are met and recorded tool results prove them. Earlier failed tool calls do not block completion after the task is corrected and verified. Do not use after incomplete work or mutations without post-change verification unless the user waived checks. REQUIRED: summary.',
 			inputSchema: {
 				type: 'object',
 				required: ['summary'],

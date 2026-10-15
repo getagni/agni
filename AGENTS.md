@@ -9,3 +9,4 @@ This repository contains a standalone Node harness in `harness/` and a Tauri des
 - Tests use Node's built-in test runner. Unit tests live in `harness/test/unit`; CLI and desktop integration tests use local mock HTTP servers.
 - Use `PX0_BINARY` to opt into px0 integration tests. Building the desktop requires a pinned px0 binary from `npm run prepare:px0` or `PX0_BINARY`.
 - Keep runtime cancellation, persisted conversations, question submission, and all Grafana export channels working when changing the harness.
+- Keep `gcx` installed and available on `PATH` outside the sandbox. Use that copy for Grafana Agent Observability work so it can access OS keychain credentials, the network, and the local OAuth callback; do not install or use a sandboxed copy.

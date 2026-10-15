@@ -77,6 +77,29 @@ suite('CoreAgent mission controller', () => {
 		assert.strictEqual(mission.terminal, CoreAgentMissionTerminalState.CompletedVerified);
 	});
 
+	test('a historical tool error does not block completion after successful post-mutation verification', () => {
+		const mission = missionWithMutation('Fix the adapter');
+		mission.recordEvidence({
+			toolCallId: 'failed-test',
+			toolName: 'run_shell',
+			summary: 'Cannot find package tsx',
+			isError: true,
+			hash: 'failed-hash',
+			iteration: 1,
+			mutating: false,
+		});
+		mission.recordEvidence({
+			toolCallId: 'passed-test',
+			toolName: 'run_shell',
+			summary: 'npm test passed',
+			isError: false,
+			hash: 'passed-hash',
+			iteration: 2,
+			mutating: false,
+		});
+		assert.strictEqual(mission.evaluateCompletion({ summary: 'Fixed and tested the adapter' }).accepted, true);
+	});
+
 	test('rejects typecheck-only evidence after mutations', () => {
 		const mission = missionWithMutation('Rename foo to bar in a.ts');
 		mission.recordEvidence({
