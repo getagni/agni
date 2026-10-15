@@ -2,7 +2,7 @@
 import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolInvocation, ToolResult, AskQuestionsToolId, ManageTodoListToolToolId, TaskCompleteToolId, AUTOPILOT_ASK_USER_RESPONSE } from './contracts.js';
 import { spawn } from 'node:child_process';
 import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from './coreAgentConstants.js';
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
 import { searchWeb } from './webSearch.js';
@@ -95,7 +95,13 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 				}
 				case CORE_AGENT_RUN_SHELL_TOOL_ID: {
 					if (typeof p.command !== 'string' || !p.command.trim()) { throw new Error('command is required'); }
-					const result = await runProcess(process.env.SHELL || '/bin/sh', ['-c', p.command], cwd, token, integer(p.timeout, 120000, 1, 600000));
+					const shell = process.env.SHELL || '/bin/sh';
+					const shellName = basename(shell);
+					const posixShell = /^(?:sh|bash|zsh|ksh|dash|ash)$/.test(shellName);
+					// Keep a failed command visible when the agent pipes output through tail or tee.
+					// Some /bin/sh implementations lack pipefail, so probe it in a subshell.
+					const command = posixShell ? `if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi\n${p.command}` : p.command;
+					const result = await runProcess(shell, ['-c', command], cwd, token, integer(p.timeout, 120000, 1, 600000));
 					text = `Exit code: ${result.code}\n${result.text}`;
 					return { content: [{ kind: 'text', value: text }], toolResultError: result.code !== 0 };
 				}
