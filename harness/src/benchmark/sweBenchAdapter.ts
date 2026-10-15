@@ -24,14 +24,63 @@ export interface ISweBenchPrediction {
 	cancelled?: boolean;
 }
 
-/** Captures the working-tree diff for a checkout: `git -C cwd diff HEAD`. */
+/**
+ * Captures the full working-tree diff for a checkout, including brand-new
+ * (untracked) files the agent created. `git diff HEAD` alone omits untracked
+ * files, so we stage everything with `git add -A` (which respects .gitignore),
+ * diff the index against HEAD, then restore the index to its prior state so the
+ * capture is repeatable and leaves no staged changes behind.
+ */
 export function collectModelPatch(cwd: string): string {
-	const result = spawnSync('git', ['-C', cwd, 'diff', 'HEAD'], { encoding: 'utf8' });
+	const add = spawnSync('git', ['-C', cwd, 'add', '-A'], { encoding: 'utf8' });
+	if (add.error) { throw add.error; }
+	if (add.status !== 0) { throw new Error(`git add -A failed (${add.status}): ${add.stderr}`); }
+	const result = spawnSync('git', ['-C', cwd, 'diff', '--cached'], { encoding: 'utf8' });
+	// Unstage so a later capture / repeated run starts from a clean index again.
+	spawnSync('git', ['-C', cwd, 'reset', '-q'], { encoding: 'utf8' });
 	if (result.error) { throw result.error; }
-	if (result.status !== 0) {
-		throw new Error(`git diff HEAD failed (${result.status}): ${result.stderr}`);
-	}
+	if (result.status !== 0) { throw new Error(`git diff --cached failed (${result.status}): ${result.stderr}`); }
 	return result.stdout;
+}
+
+/** Result of preparing a SWE-bench checkout. */
+export interface IPreparedCheckout {
+	/** Resolved SHA the working tree is now sitting at. */
+	head: string;
+}
+
+/**
+ * Guarantees a clean, isolated working tree at exactly `baseCommit` before a
+ * SWE-bench instance runs. When `reset` is true (the default for producing
+ * runs), any edits left behind by a previous instance are discarded with
+ * `git checkout -f <baseCommit>` + `git clean -fd`, so one task cannot
+ * contaminate the next. The checkout is then verified to actually sit at
+ * `baseCommit`; a mismatch throws so a silently-wrong run never starts.
+ */
+export function prepareSweBenchCheckout(cwd: string, baseCommit: string, reset: boolean): IPreparedCheckout {
+	if (reset) {
+		const checkout = spawnSync('git', ['-C', cwd, 'checkout', '-f', baseCommit], { encoding: 'utf8' });
+		if (checkout.error) { throw checkout.error; }
+		if (checkout.status !== 0) {
+			throw new Error(`git checkout -f ${baseCommit} failed (${checkout.status}): ${checkout.stderr}. Ensure the commit is present in this clone.`);
+		}
+		const clean = spawnSync('git', ['-C', cwd, 'clean', '-fd'], { encoding: 'utf8' });
+		if (clean.error) { throw clean.error; }
+		if (clean.status !== 0) { throw new Error(`git clean -fd failed (${clean.status}): ${clean.stderr}`); }
+	}
+	const head = revParse(cwd, 'HEAD');
+	const base = revParse(cwd, baseCommit);
+	if (head !== base) {
+		throw new Error(`Checkout at ${head} does not match base_commit ${baseCommit} (resolved ${base}). Prepare a clean checkout at base_commit before running.`);
+	}
+	return { head };
+}
+
+function revParse(cwd: string, ref: string): string {
+	const result = spawnSync('git', ['-C', cwd, 'rev-parse', ref], { encoding: 'utf8' });
+	if (result.error) { throw result.error; }
+	if (result.status !== 0) { throw new Error(`git rev-parse ${ref} failed (${result.status}): ${result.stderr}`); }
+	return result.stdout.trim();
 }
 
 export interface IRunSweBenchInstanceOptions {
@@ -51,6 +100,13 @@ export interface IRunSweBenchInstanceOptions {
 	emit?: (event: NativeAgentEvent) => void;
 	/** Factory for the session; defaults to NativeAgentSession. Useful for tests with a mock. */
 	createSession?: (cwd: string) => { run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled: boolean, autopilot: boolean): Promise<ICoreAgentHarnessResult>; cancel(): void };
+	/**
+	 * Reset the checkout to base_commit and discard leftovers from a previous
+	 * instance before running. Defaults to true so one task cannot contaminate
+	 * the next. Set false only when the caller has already prepared a verified
+	 * clean checkout (e.g. a manual single-instance smoke run).
+	 */
+	resetCheckout?: boolean;
 }
 
 const COMPLETED_REASONS = new Set<CoreAgentHarnessStopReason>([
@@ -65,8 +121,11 @@ export async function runSweBenchInstance(options: IRunSweBenchInstanceOptions):
 	const readOnly = options.readOnly ?? false;
 	const autopilot = options.autopilot ?? true;
 	const timeoutMs = options.timeoutMs;
+	const resetCheckout = options.resetCheckout ?? true;
 	const factory = options.createSession ?? (path => new NativeAgentSession(randomUUID(), path));
-	const session = factory(resolve(cwd));
+	const resolvedCwd = resolve(cwd);
+	prepareSweBenchCheckout(resolvedCwd, instance.base_commit, resetCheckout);
+	const session = factory(resolvedCwd);
 	let cancelled = false;
 	let timer: NodeJS.Timeout | undefined;
 	if (timeoutMs && Number.isFinite(timeoutMs) && timeoutMs > 0) {
@@ -76,7 +135,7 @@ export async function runSweBenchInstance(options: IRunSweBenchInstanceOptions):
 		const prompt = buildSweBenchPrompt(instance);
 		const result = await session.run(prompt, model, readOnly, emit, false, autopilot);
 		const stopReason = result.structuredOutcome?.stopReason;
-		const model_patch = readOnly ? '' : collectModelPatch(resolve(cwd));
+		const model_patch = readOnly ? '' : collectModelPatch(resolvedCwd);
 		return {
 			instance_id: instance.instance_id,
 			model_name_or_path: model,

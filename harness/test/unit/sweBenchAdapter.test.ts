@@ -5,7 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildSweBenchPrompt, collectModelPatch, loadSweBenchInstances, runSweBenchInstance, type ISweBenchInstance } from '../../src/benchmark/sweBenchAdapter.js';
+import { buildSweBenchPrompt, collectModelPatch, loadSweBenchInstances, prepareSweBenchCheckout, runSweBenchInstance, type ISweBenchInstance } from '../../src/benchmark/sweBenchAdapter.js';
 import type { ICoreAgentHarnessResult } from '../../src/harness/coreAgentHarnessRuntime.js';
 import { CoreAgentHarnessStopReason } from '../../src/harness/coreAgentHarnessTypes.js';
 
@@ -44,6 +44,82 @@ test('collectModelPatch captures working-tree edits', async () => {
 		assert.ok(patch.includes('diff --git'));
 		assert.ok(patch.includes('-    return a - b'));
 		assert.ok(patch.includes('+    return a + b'));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('collectModelPatch includes brand-new untracked files', async () => {
+	const dir = await makeRepo();
+	try {
+		// A new file the agent created — `git diff HEAD` would omit this entirely.
+		await writeFile(join(dir, 'new_module.py'), 'def helper():\n    return 42\n');
+		const patch = collectModelPatch(dir);
+		assert.ok(patch.includes('diff --git'));
+		assert.ok(patch.includes('new_module.py'));
+		assert.ok(patch.includes('+def helper():'));
+		// Capture must be repeatable and leave the index clean.
+		const again = collectModelPatch(dir);
+		assert.ok(again.includes('new_module.py'));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('prepareSweBenchCheckout rejects a checkout that is not at base_commit', async () => {
+	const dir = await makeRepo();
+	try {
+		// Make a second commit so HEAD != the original base.
+		await writeFile(join(dir, 'app.py'), 'def add(a, b):\n    return a + b\n');
+		git(dir, 'add', '-A');
+		git(dir, 'commit', '-q', '-m', 'second');
+		const base = git(dir, 'rev-parse', 'HEAD~1').trim();
+		assert.throws(() => prepareSweBenchCheckout(dir, base, false), /does not match base_commit/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('prepareSweBenchCheckout resets a dirty tree back to base_commit and verifies it', async () => {
+	const dir = await makeRepo();
+	try {
+		const base = git(dir, 'rev-parse', 'HEAD').trim();
+		// Simulate leftovers from a previous instance: edit + an untracked file.
+		await writeFile(join(dir, 'app.py'), 'garbage\n');
+		await writeFile(join(dir, 'leftover.txt'), 'noise\n');
+		const prepared = prepareSweBenchCheckout(dir, base, true);
+		assert.equal(prepared.head, base);
+		// Working tree must be clean of the contamination.
+		const status = git(dir, 'status', '--porcelain').trim();
+		assert.equal(status, '');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('runSweBenchInstance isolates instances: second run starts from a clean base', async () => {
+	const dir = await makeRepo();
+	try {
+		const base = git(dir, 'rev-parse', 'HEAD').trim();
+		const instance: ISweBenchInstance = { instance_id: 'foo/bar-123', repo: 'foo/bar', base_commit: base, problem_statement: 'Fix add.' };
+		let runCount = 0;
+		const fakeSession = () => ({
+			run: async () => {
+				runCount += 1;
+				if (runCount === 1) {
+					// First instance leaves edits + a new file behind (contamination).
+					await writeFile(join(dir, 'app.py'), 'def add(a, b):\n    return a + b\n');
+					await writeFile(join(dir, 'leftover.py'), 'x = 1\n');
+				}
+				return { structuredOutcome: { stopReason: CoreAgentHarnessStopReason.Completed } as never };
+			},
+			cancel: () => {},
+		});
+		await runSweBenchInstance({ cwd: dir, instance, model: 'm', createSession: fakeSession });
+		await runSweBenchInstance({ cwd: dir, instance, model: 'm', createSession: fakeSession });
+		// After the second (isolated) run, the first instance's leftover file must be gone.
+		const status = git(dir, 'status', '--porcelain').trim();
+		assert.equal(status, '', `expected clean tree, got: ${status}`);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
