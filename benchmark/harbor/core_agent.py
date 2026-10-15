@@ -36,7 +36,13 @@ class CoreAgent(BaseInstalledAgent):
 		package = Path(self.options.package_path).expanduser().resolve(strict=True)
 		if not package.is_file() or package.suffix != ".tgz":
 			raise ValueError("package_path must point to an npm pack .tgz file")
-		await self.ensure_system_dependencies(environment, ("curl", "bash", "nodejs", "npm"))
+		platform = await environment.exec(
+			command="if [ -f /etc/alpine-release ] || ldd --version 2>&1 | grep -qi musl; then echo musl; else echo glibc; fi",
+			user="root",
+		)
+		is_musl = (platform.stdout or "").strip() == "musl"
+		dependencies = ("curl", "bash", "nodejs", "npm") if is_musl else ("curl", "bash")
+		await self.ensure_system_dependencies(environment, dependencies)
 		remote_package = "/installed-agent/core-agent-harness.tgz"
 		await environment.upload_file(package, remote_package)
 		await self.exec_as_agent(
