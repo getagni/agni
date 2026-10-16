@@ -44,3 +44,26 @@ From the repository root, run `benchmark/harbor/run_verified_2_25.py` with Harbo
 ```
 
 Progress is saved in `jobs/core-agent-verified-2-25/result.json` and each trial directory's `result.json`. A completed trial can contain an exception, so check both `exception_info` and the verifier reward when reviewing results. The script loads model credentials from the ignored `.env.local` into the Harbor host process without putting them in its job config.
+
+## Complete the 500 tasks in small batches
+
+`verified_manifest.json` pins the full 500-task order and every task digest. Use one position range per Harbor job (10 positions is a reasonable starting size), with one concurrent trial on an ARM Mac. The runner omits tasks that already have a selected graded result, verifies the live dataset against the manifest, and uses a stable job name for resuming an interrupted batch. It also checks the pinned harness tarball checksum and forwards the model and Grafana environment from `.env.local`.
+
+```sh
+HARBOR_PYTHON=/Users/annanayagarwal/.local/share/uv/tools/harbor/bin/python
+$HARBOR_PYTHON benchmark/harbor/verified_results.py plan --size 10
+$HARBOR_PYTHON benchmark/harbor/run_verified_batch.py 1 10
+```
+
+Repeat with `11 20`, `21 30`, and so on through `491 500`. Running the same range again calls `harbor jobs resume` and keeps completed trials. Harbor's default resume reruns cancelled trials; a setup error needs an explicit `--filter-error-type AgentSetupTimeoutError` on `harbor jobs resume --job-path jobs/<job-name>` if it should be retried. Review failures before retrying them, since a genuine agent failure is part of the score. Do not count install-only runs as graded results.
+
+After a job runs, select its graded trials and refresh the combined report:
+
+```sh
+$HARBOR_PYTHON benchmark/harbor/verified_results.py add-job core-agent-verified-batch-001-010
+$HARBOR_PYTHON benchmark/harbor/verified_results.py report
+```
+
+The selected-trial ledger is `jobs/verified-selected-trials.json`; the 500-row report is `jobs/verified-aggregate.json`. Both are local and ignored by Git. Each selected trial records the source job, trial, model, Harbor version, task digest, reward, and timeout setting. The report rejects a changed dataset or task digest and refuses to silently replace an already selected task. An exception or missing verifier reward remains ungraded until reviewed and rerun. A verifier reward of zero is a valid graded failure and counts in the denominator. The report shows coverage separately from the success rate; report a full-benchmark score only once all 500 tasks are graded under a declared configuration.
+
+Three existing graded successes are already selected: Astropy position 142, SymPy position 3, and Django position 2. The Astropy smoke run used a shorter agent timeout, so disclose that difference or rerun it with the common settings for a strict comparison. The stopped positions 2–25 job remains intact; its setup timeouts and cancellations are not selected as graded results. Harbor job `result.json` files remain untouched; `verified-aggregate.json` is our cross-job report, not a native Harbor job or leaderboard submission.
