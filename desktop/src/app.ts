@@ -106,6 +106,39 @@ function toolActivity(group: Message[], openGroups: Set<string>, openTools: Set<
 	}
 	details.append(entries); return details;
 }
+function appendTimelineRange(container: HTMLElement, task: Task, items: Message[], start: number, end: number, openGroups: Set<string>, openTools: Set<string>): void {
+	for (let index = start; index < end; index++) {
+		const message = items[index];
+		if (message.role === 'questions') {
+			container.append(questionForm(task, message));
+		} else if (message.role === 'tool') {
+			const group = [message];
+			while (index + 1 < end && items[index + 1]?.role === 'tool') { group.push(items[++index]); }
+			container.append(toolActivity(group, openGroups, openTools));
+		} else {
+			const node = document.createElement('div'); node.className = `message ${message.role}`;
+			if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
+			else { node.textContent = message.text; }
+			container.append(node);
+		}
+	}
+}
+function completedTurns(task: Task): Map<number, { end: number; final: number }> {
+	const turns = new Map<number, { end: number; final: number }>();
+	const items = task.messages;
+	for (let start = 0; start < items.length;) {
+		if (items[start].role !== 'user') { start++; continue; }
+		let end = start + 1;
+		while (end < items.length && items[end].role !== 'user') { end++; }
+		const unanswered = items.slice(start, end).some(message => message.role === 'questions' && !message.answered);
+		const finished = end < items.length || task.status === 'idle';
+		let final = -1;
+		for (let index = start + 1; index < end; index++) { if (items[index].role === 'assistant') { final = index; } }
+		if (finished && !unanswered && final > start) { turns.set(start, { end, final }); }
+		start = end;
+	}
+	return turns;
+}
 function setSidebar(hidden: boolean): void {
 	sidebarHidden = hidden;
 	element('sidebar').hidden = hidden;
@@ -159,18 +192,24 @@ function render(): void {
 		messages.replaceChildren();
 		if (!task?.messages.length) { messages.innerHTML = empty; element('empty-open').onclick = () => void openProject(); }
 		const items = task?.messages || [];
-		for (let index = 0; index < items.length; index++) {
-			const message = items[index];
-			if (message.role === 'questions') {
-				messages.append(questionForm(task!, message));
-			} else if (message.role === 'tool') {
-				const group = [message];
-				while (items[index + 1]?.role === 'tool') { group.push(items[++index]); }
-				messages.append(toolActivity(group, openGroups, openTools));
+		const turns = task ? completedTurns(task) : new Map<number, { end: number; final: number }>();
+		for (let index = 0; index < items.length;) {
+			const turn = turns.get(index);
+			if (turn && task) {
+				appendTimelineRange(messages, task, items, index, index + 1, openGroups, openTools);
+				const progressCount = turn.end - index - 2;
+				if (progressCount > 0) {
+					const details = document.createElement('details'); details.className = 'completed-work';
+					const summary = document.createElement('summary'); summary.textContent = `Work details · ${progressCount} updates`; details.append(summary);
+					appendTimelineRange(details, task, items, index + 1, turn.final, openGroups, openTools);
+					appendTimelineRange(details, task, items, turn.final + 1, turn.end, openGroups, openTools);
+					messages.append(details);
+				}
+				appendTimelineRange(messages, task, items, turn.final, turn.final + 1, openGroups, openTools);
+				index = turn.end;
 			} else {
-			const node = document.createElement('div'); node.className = `message ${message.role}`;
-				if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
-				else { node.textContent = message.text; } messages.append(node);
+				if (task) { appendTimelineRange(messages, task, items, index, index + 1, openGroups, openTools); }
+				index++;
 			}
 		}
 		if (task?.status === 'running') { const working = document.createElement('div'); working.className = 'working'; working.textContent = 'Working…'; messages.append(working); }
