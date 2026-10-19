@@ -13,6 +13,15 @@ struct Runtime { child: Mutex<Option<Child>>, connection: Connection }
 fn connection(state: State<Runtime>) -> Connection { state.connection.clone() }
 
 #[tauri::command]
+fn app_version(app: tauri::AppHandle) -> String { app.package_info().version.to_string() }
+
+#[tauri::command]
+fn open_latest_release() -> Result<(), String> {
+	Command::new("open").arg("https://github.com/annanay25/vscode/releases/latest").spawn()
+		.map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
 	tauri::async_runtime::spawn_blocking(move || {
 		app.dialog().file().set_title("Open a Project").blocking_pick_folder()
@@ -23,7 +32,7 @@ async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
 fn main() {
 	let app = tauri::Builder::default()
 		.plugin(tauri_plugin_dialog::init())
-		.invoke_handler(tauri::generate_handler![connection, choose_folder])
+		.invoke_handler(tauri::generate_handler![connection, choose_folder, app_version, open_latest_release])
 		.setup(|app| {
 			let resource = app.path().resource_dir()?.join("resources");
 			let data = app.path().app_data_dir()?;

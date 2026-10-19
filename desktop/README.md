@@ -18,6 +18,26 @@ Opening a project loads `CUSTOM_LLM_URL`, `CUSTOM_LLM_TOKEN`, `AGENTO11Y_*`, `OT
 
 The application is a local development build, not a signed/notarized distribution. The current bundle is for Apple Silicon. Node and px0 are included; development tools used by your project (git, compilers, package managers) still need to be installed.
 
+The desktop checks GitHub Releases for the latest stable version at startup if
+24 hours have passed since its last successful check, then repeats every 24
+hours while the app stays open. If a newer version exists, a dismissible notice
+appears at the bottom left and can open the release page in the browser.
+Installing updates in place is not enabled yet; that requires the signed Tauri
+updater artifacts and endpoint configuration described below.
+
+## Update signing build variables
+
+The desktop build inherits `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from its environment and passes them to the
+Tauri CLI. The macOS GitHub Actions workflow maps repository Actions secrets
+with those names into the build step. Add them under **Settings → Secrets and
+variables → Actions**. The private key must stay out of the repository. The
+password can be empty when the signing key was generated without one.
+
+These variables provide the signing credentials to builds; the updater still
+needs its public key, updater endpoint, and updater artifact configuration in
+`tauri.conf.json` before it can create installable updates.
+
 ## Environment configuration and Grafana
 
 To inherit model credentials or Grafana configuration already exported in a terminal, run the executable directly:

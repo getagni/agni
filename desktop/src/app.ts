@@ -19,11 +19,58 @@ const expandedProjects = new Set<string>();
 let selectedModel = '';
 let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
 const native = '__TAURI_INTERNALS__' in window;
+let version = '';
+let updateCheckRunning = false;
+let availableVersion = '';
+const updateCheckInterval = 24 * 60 * 60 * 1000;
+const lastUpdateCheckKey = 'core-agent-last-update-check';
+const dismissedUpdateKey = 'core-agent-dismissed-update';
 async function api<T = Record<string, string>>(path: string, data?: object): Promise<T> {
 	const response = await fetch(connection.endpoint + path, { method: data ? 'POST' : 'GET', headers: { 'x-core-agent-token': connection.token, 'content-type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
 	const result = await response.json(); if (!response.ok) { throw new Error(result.error || `Request failed (${response.status})`); } return result;
 }
 function error(value: unknown): void { element('error').textContent = value instanceof Error ? value.message : String(value); }
+function stableVersion(value: string): number[] | undefined {
+	const match = value.trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)(?:\+.*)?$/);
+	return match ? match.slice(1, 4).map(Number) : undefined;
+}
+function isNewerVersion(candidate: string, installed: string): boolean {
+	const next = stableVersion(candidate); const current = stableVersion(installed);
+	if (!next || !current) { return false; }
+	for (let index = 0; index < 3; index++) { if (next[index] !== current[index]) { return next[index] > current[index]; } }
+	return false;
+}
+async function checkForUpdates(): Promise<void> {
+	if (updateCheckRunning) { return; }
+	updateCheckRunning = true;
+	try {
+		const response = await fetch('https://api.github.com/repos/annanay25/vscode/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
+		if (!response.ok) { throw new Error(response.status === 404 ? 'No published releases found.' : `GitHub returned ${response.status}.`); }
+		const release = await response.json() as { tag_name?: unknown; html_url?: unknown };
+		const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
+		localStorage.setItem(lastUpdateCheckKey, String(Date.now()));
+		if (isNewerVersion(tag, version)) {
+			if (localStorage.getItem(dismissedUpdateKey) !== tag) {
+				availableVersion = tag;
+				element('update-message').textContent = `Core Agent ${tag} is available`;
+				element('open-release').textContent = 'View release';
+				element('update-toast').hidden = false;
+			}
+		} else {
+			element('update-toast').hidden = true;
+		}
+	} catch { /* Retry after the next 24-hour interval or app launch. */ }
+	finally { updateCheckRunning = false; }
+}
+function scheduleUpdateChecks(): void {
+	const checkIfDue = async (): Promise<void> => {
+		const lastCheck = Number(localStorage.getItem(lastUpdateCheckKey) || 0);
+		if (Date.now() - lastCheck >= updateCheckInterval) { await checkForUpdates(); }
+		window.setTimeout(() => { void checkIfDue(); }, updateCheckInterval);
+	};
+	const lastCheck = Number(localStorage.getItem(lastUpdateCheckKey) || 0);
+	window.setTimeout(() => { void checkIfDue(); }, Math.max(0, updateCheckInterval - (Date.now() - lastCheck)));
+}
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
 function modelChoice(): string { return element<HTMLSelectElement>('model-select').value || selectedModel || state.settings.model; }
 function toolSummary(message: Message): string {
@@ -195,6 +242,8 @@ async function newTask(): Promise<void> {
 	try { if (!state.workspace) { await openProject(); state = await api<DesktopState>('/state'); if (!state.workspace) { return; } } drafts.set(selected, prompt.value); const task = await api('/tasks', { readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() }); selected = task.id; prompt.value = ''; state = await api<DesktopState>('/state'); render(); prompt.focus(); } catch (cause) { error(cause); }
 }
 element('open-project').onclick = () => void openProject();
+element('open-release').onclick = () => { if (native) { void invoke('open_latest_release'); } };
+element('dismiss-update').onclick = () => { localStorage.setItem(dismissedUpdateKey, availableVersion); element('update-toast').hidden = true; };
 element('new-task').onclick = () => void newTask();
 element('close-sidebar').onclick = () => setSidebar(true);
 element('show-sidebar').onclick = () => setSidebar(false);
@@ -230,5 +279,7 @@ async function subscribe(): Promise<void> {
 }
 try {
 	connection = native ? await invoke<Connection>('connection') : { endpoint: location.origin, token: location.hash.slice(1) };
+	version = native ? await invoke<string>('app_version') : '0.1.0';
 	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; selectedModel = current()?.model || state.settings.model; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
+	scheduleUpdateChecks();
 } catch (cause) { error(cause); }
