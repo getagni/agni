@@ -1,0 +1,50 @@
+name: macOS app
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build pinned px0
+        run: npm run prepare:px0
+
+      - name: Build macOS app
+        run: npm run desktop:build
+
+      - name: Package app bundle
+        run: ditto -c -k --sequesterRsrc --keepParent "desktop/src-tauri/target/release/bundle/macos/Core Agent.app" Core-Agent-macos-arm64.zip
+
+      - name: Upload app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Core-Agent-macos-arm64
+          path: Core-Agent-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
