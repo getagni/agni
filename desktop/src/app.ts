@@ -251,7 +251,7 @@ function questionForm(task: Task, message: Message): HTMLFormElement {
 		}
 		form.append(fieldset);
 	}
-	const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'primary'; submit.textContent = message.answered ? 'Answered' : 'Submit Answers'; submit.disabled = !!message.answered || task.status === 'running'; form.append(submit);
+	const submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'primary'; submit.textContent = message.answered ? 'Answered' : 'Submit Answers'; submit.disabled = !!message.answered; form.append(submit);
 	const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert'); form.append(feedback);
 	form.onsubmit = async event => {
 		event.preventDefault();

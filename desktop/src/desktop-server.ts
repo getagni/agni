@@ -17,6 +17,7 @@ const token = process.env.CORE_AGENT_DESKTOP_TOKEN || randomUUID();
 const clients = new Set<ServerResponse>();
 const sessions = new Map<string, NativeAgentSession>();
 const runs = new Set<Promise<void>>();
+const taskRuns = new Map<string, Promise<void>>();
 const pane = new Px0Pane();
 const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_AUTH_TENANT_ID', 'AGENTO11Y_AUTH_MODE', 'AGENTO11Y_PROTOCOL', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'] as const;
 const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
@@ -211,12 +212,16 @@ const server = createServer(async (request, response) => {
 			if (match[2] === 'cancel') { sessions.get(task.id)?.cancel(); if (task.status === 'running') { task.status = 'stopped'; } broadcast(); }
 			else {
 				const prompt = text(input.prompt).trim(); if (!prompt) { throw new Error('Write a message first.'); }
-				if (task.status === 'running' || sessions.get(task.id)?.running) { throw new Error('This task is already running.'); }
+				const questionId = text(input.questionId);
+				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
+				if (task.status === 'running' || sessions.get(task.id)?.running) {
+					if (!questionId) { throw new Error('This task is already running.'); }
+					sessions.get(task.id)?.cancel();
+					await taskRuns.get(task.id);
+				}
 				if (!state().settings.configured) { throw new Error('Set your model endpoint and API token in Settings.'); }
 				task.model = text(input.model).trim() || task.model || model; task.readOnly = input.readOnly === true;
 				const firstMessage = !task.messages.length;
-				const questionId = text(input.questionId);
-				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
 				for (const message of task.messages) { if (message.role === 'questions') { message.answered = true; } }
 				if (firstMessage) { task.title = prompt.replace(/\s+/g, ' ').slice(0, 70); }
 				task.messages.push({ id: randomUUID(), role: 'user', text: prompt }); task.status = 'running'; task.updatedAt = Date.now();
@@ -224,7 +229,7 @@ const server = createServer(async (request, response) => {
 					const titleRun = requestTaskTitle(prompt).then(async title => { if (title) { task.title = title; await save(); broadcast(); } }).catch(error => console.error('Could not generate task title:', error));
 					runs.add(titleRun); void titleRun.finally(() => runs.delete(titleRun));
 				}
-				await save(); broadcast(); const running = run(task, prompt).catch(error => console.error(error)); runs.add(running); void running.finally(() => runs.delete(running));
+				await save(); broadcast(); const running = run(task, prompt).catch(error => console.error(error)); taskRuns.set(task.id, running); runs.add(running); void running.finally(() => { runs.delete(running); if (taskRuns.get(task.id) === running) { taskRuns.delete(task.id); } });
 			}
 		}
 		response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(result));
