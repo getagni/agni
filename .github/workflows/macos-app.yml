@@ -42,12 +42,12 @@ jobs:
         run: npm run desktop:build
 
       - name: Package app bundle
-        run: ditto -c -k --sequesterRsrc --keepParent "desktop/src-tauri/target/release/bundle/macos/Core Agent.app" Core-Agent-macos-arm64.zip
+        run: ditto -c -k --sequesterRsrc --keepParent "desktop/src-tauri/target/release/bundle/macos/Agni.app" Agni-macos-arm64.zip
 
       - name: Upload app bundle
         uses: actions/upload-artifact@v4
         with:
-          name: Core-Agent-macos-arm64
-          path: Core-Agent-macos-arm64.zip
+          name: Agni-macos-arm64
+          path: Agni-macos-arm64.zip
           if-no-files-found: error
           retention-days: 14

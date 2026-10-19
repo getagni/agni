@@ -11,7 +11,7 @@ import { firecrawlFetch } from './firecrawl.js';
 import { parseQuestions, type AgentQuestion } from './questions.js';
 
 function tool(id: string, name: string, description: string, required: string[], properties: Record<string, JsonSchema>): ToolDefinition {
-	return { id, source: { type: 'internal', label: 'Core Agent' }, toolReferenceName: name, displayName: name, modelDescription: description, inputSchema: { type: 'object', required, properties } };
+	return { id, source: { type: 'internal', label: 'Agni' }, toolReferenceName: name, displayName: name, modelDescription: description, inputSchema: { type: 'object', required, properties } };
 }
 const string: JsonSchema = { type: 'string' };
 const number: JsonSchema = { type: 'number' };

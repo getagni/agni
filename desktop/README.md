@@ -1,6 +1,6 @@
-# Core Agent desktop
+# Agni desktop
 
-A standalone macOS app: CoreAgentHarness chat on the left, the actual px0 file and diff browser on the right. Tauri uses the system WebView. A bundled Node process hosts the existing harness, and a bundled px0 process serves the active project. Neither VS Code nor an extension host starts.
+A standalone macOS app: Agni chat on the left, the actual px0 file and diff browser on the right. Tauri uses the system WebView. A bundled Node process hosts the existing harness, and a bundled px0 process serves the active project. Neither VS Code nor an extension host starts.
 
 Inside the desktop app, px0 opens on Files with its inspector closed and does not automatically open the first changed file. Its Git view and diffs remain available when selected. This compact startup behavior is applied only to the embedded pane; standalone px0 keeps its usual defaults.
 
@@ -9,7 +9,7 @@ Inside the desktop app, px0 opens on Files with its inspector closed and does no
 From this repository:
 
 ```sh
-open "desktop/src-tauri/target/release/bundle/macos/Core Agent.app"
+open "desktop/src-tauri/target/release/bundle/macos/Agni.app"
 ```
 
 Click **Open Project** to add a folder. Opened projects and their tasks appear in the sidebar, which can be hidden from the header. Use **Settings** to enter your complete OpenAI-compatible chat completions endpoint, API token, and default model ID. Choose a model from the composer dropdown for each task; additional model IDs entered in Settings also appear there. **Agent** mode can edit files and run shell commands; **Read Only** exposes file reading, listing, web search, and questions. Use the stop button to cancel. Projects, tasks, and conversation context are restored after restarting the app. Tokens entered in Settings stay in memory and must be entered again after quitting unless supplied through the launching environment or the project's `.env.local`.
@@ -27,7 +27,7 @@ updater artifacts and endpoint configuration described below.
 
 ## Update signing build variables
 
-The desktop build inherits `TAURI_SIGNING_PRIVATE_KEY` and
+The Agni desktop build inherits `TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from its environment and passes them to the
 Tauri CLI. The macOS GitHub Actions workflow maps repository Actions secrets
 with those names into the build step. Add them under **Settings → Secrets and
@@ -44,7 +44,7 @@ To inherit model credentials or Grafana configuration already exported in a term
 
 ```sh
 CORE_AGENT_WORKSPACE="$PWD" \
-  "desktop/src-tauri/target/release/bundle/macos/Core Agent.app/Contents/MacOS/core-agent-desktop"
+  "desktop/src-tauri/target/release/bundle/macos/Agni.app/Contents/MacOS/core-agent-desktop"
 ```
 
 The app accepts `CUSTOM_LLM_URL` (complete chat completions URL), `CUSTOM_LLM_TOKEN`, and the existing `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, `AGENTO11Y_AUTH_TENANT_ID`, and optional `OTEL_EXPORTER_OTLP_ENDPOINT` variables. Set the model in Settings. Finder launches do not inherit terminal exports, but opening this repository loads its `.env.local` model and telemetry settings.
@@ -60,7 +60,7 @@ can supply `FIRECRAWL_API_KEY`; an inherited or Settings key takes precedence.
 SearXNG and Wikipedia remain
 selectable search alternatives. Finder launches do not inherit terminal exports.
 
-Instrumentation remains in the shared CoreAgentHarness exporter, using the existing `@grafana/agento11y-core` payload types. It exports generations, workflow steps, traces, and metrics, with response IDs, model IDs, token usage, and agent version. Desktop sessions retain a stable conversation ID across turns. Exporting is initialized only when configured, and flushed when quitting. Tests verify payloads against a local receiver; a live Grafana stack has not been verified here. This repository's harness uses its existing OpenAI-compatible transport, not Vercel's AI SDK.
+Instrumentation remains in the shared Agni exporter, using the existing `@grafana/agento11y-core` payload types. It exports generations, workflow steps, traces, and metrics, with response IDs, model IDs, token usage, and agent version. Desktop sessions retain a stable conversation ID across turns. Exporting is initialized only when configured, and flushed when quitting. Tests verify payloads against a local receiver; a live Grafana stack has not been verified here. This repository's harness uses its existing OpenAI-compatible transport, not Vercel's AI SDK.
 
 Data lives in `~/Library/Application Support/ai.coreagent.desktop/`: `sessions.json` holds task transcripts and `runtime.log` holds service diagnostics. Model tokens are never written there.
 

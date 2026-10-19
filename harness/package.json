@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
+    "agni": "./dist/cli.js",
     "core-agent": "./dist/cli.js"
   },
   "exports": {

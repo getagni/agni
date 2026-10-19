@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 
-export const CORE_AGENT_IDENTITY = 'You are Core Agent, an expert coding assistant.';
+export const CORE_AGENT_IDENTITY = 'You are Agni, an expert coding assistant.';
 
 /** Separates cacheable static instructions from per-session dynamic context. */
 export const CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY = '--- session context ---';

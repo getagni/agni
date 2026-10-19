@@ -1,9 +1,9 @@
 /*---------------------------------------------------------------------------------------------
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License.
  *--------------------------------------------------------------------------------------------*/
-export { CoreAgentHarnessRuntime as CoreAgentHarness } from './harness/coreAgentHarnessRuntime.js';
-export type { ICoreAgentHarnessHost, ICoreAgentHarnessResult } from './harness/coreAgentHarnessRuntime.js';
-export { CoreAgentHarnessMode, CoreAgentHarnessStopReason } from './harness/coreAgentHarnessTypes.js';
+export { CoreAgentHarnessRuntime as AgniHarness, CoreAgentHarnessRuntime as CoreAgentHarness } from './harness/coreAgentHarnessRuntime.js';
+export type { ICoreAgentHarnessHost, ICoreAgentHarnessHost as IAgniHarnessHost, ICoreAgentHarnessResult, ICoreAgentHarnessResult as IAgniHarnessResult } from './harness/coreAgentHarnessRuntime.js';
+export { CoreAgentHarnessMode, CoreAgentHarnessMode as AgniHarnessMode, CoreAgentHarnessStopReason, CoreAgentHarnessStopReason as AgniHarnessStopReason } from './harness/coreAgentHarnessTypes.js';
 export { NativeAgentSession, shutdownNativeObservability } from './session.js';
 export type { NativeAgentEvent } from './session.js';
 export type { AgentQuestion } from './questions.js';

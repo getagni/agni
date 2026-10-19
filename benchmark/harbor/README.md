@@ -27,6 +27,65 @@ DOCKER_DEFAULT_PLATFORM=linux/amd64 PYTHONPATH=benchmark/harbor harbor run \
 
 Read `jobs/core-agent-install-smoke/result.json` and each trial's `exception.txt`; a Harbor process exit code of zero alone does not mean the trial succeeded.
 
+## Terminal-Bench 2.1
+
+The same adapter can run Terminal-Bench because it uses Harbor's task instruction
+and configured workdir instead of assuming a SWE-bench layout. The current
+Terminal-Bench release is 2.1, published in Harbor as
+`terminal-bench/terminal-bench-2-1`. Harbor's official run guide uses this
+dataset name and supports custom agents through an import path.
+
+First confirm the dataset and Docker setup with Harbor's oracle on five tasks:
+
+```sh
+harbor run --dataset terminal-bench/terminal-bench-2-1 \
+  --agent oracle --n-tasks 5 --n-concurrent 1 \
+  --job-name core-agent-terminal-bench-oracle-smoke
+```
+
+Then run one Core Agent task as an integration smoke test. This validates the
+package install, model endpoint, and task workdir without starting the full
+benchmark:
+
+```sh
+set -a
+source .env.local
+set +a
+PYTHONPATH=benchmark/harbor DOCKER_DEFAULT_PLATFORM=linux/amd64 harbor run \
+  --dataset terminal-bench/terminal-bench-2-1 \
+  --agent core_agent:CoreAgent --model z-ai/glm-5.2 \
+  --ak package_path=/private/tmp/core-agent-harness-0.1.0.tgz \
+  --n-tasks 1 --n-concurrent 1 --max-retries 0 \
+  --job-name core-agent-terminal-bench-smoke
+```
+
+For a full run, use a distinct job name and remove `--n-tasks 1`. Keep
+`--n-concurrent 1` on an ARM Mac and while another benchmark is using the same
+machine; raise it only when resource capacity permits. `CUSTOM_LLM_URL` must be
+the complete OpenAI-compatible chat completions URL. Credentials are read by
+the Harbor host process from `.env.local`; do not pass them via `--ae`, which
+persists agent environment values in the Harbor job configuration. The adapter
+also forwards the optional Grafana/OTLP variables listed above.
+
+```sh
+set -a
+source .env.local
+set +a
+PYTHONPATH=benchmark/harbor DOCKER_DEFAULT_PLATFORM=linux/amd64 harbor run \
+  --dataset terminal-bench/terminal-bench-2-1 \
+  --agent core_agent:CoreAgent --model z-ai/glm-5.2 \
+  --ak package_path=/private/tmp/core-agent-harness-0.1.0.tgz \
+  --n-concurrent 1 --max-retries 0 \
+  --job-name core-agent-terminal-bench-2-1
+```
+
+Harbor stores trial details under `jobs/`. Check each trial's
+`exception.txt`/`result.json` and verifier reward; a successful Harbor command
+alone does not establish a valid score. Record the Harbor and dataset versions,
+model, harness commit, tarball checksum, task count, and job results alongside
+any comparison. This is a local Harbor evaluation, not a leaderboard
+submission.
+
 ## Graded run
 
 Set `CUSTOM_LLM_URL` to the complete OpenAI-compatible chat completions URL and `CUSTOM_LLM_TOKEN` in the **Harbor host process environment**. The adapter passes them only to the agent execution. Avoid `--ae CUSTOM_LLM_TOKEN=...` because Harbor records its job configuration. Then repeat the command above without `--install-only`, using a new job name.

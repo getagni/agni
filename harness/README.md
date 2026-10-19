@@ -1,7 +1,7 @@
-# Core Agent for px0
+# Agni for px0
 
-A standalone Node CLI and library built from the CoreAgentHarness loop.
-px0 handles code navigation and review; Core Agent handles model requests and tools.
+A standalone Node CLI and library built from the AgniHarness loop.
+px0 handles code navigation and review; Agni handles model requests and tools.
 No VS Code window, extension host, Electron, native addon, or background indexer starts.
 All runtime source and host contracts live in this package; no editor checkout is needed.
 
@@ -35,14 +35,14 @@ self-contained; copy the whole directory to run it without this repository or
 Use px0's custom-command support (verified against px0 0.1.16):
 
 ```sh
-px0 -agent 'node /absolute/path/to/core-agent/dist/cli.js --prompt {prompt}' /path/to/repo
+px0 -agent 'node /absolute/path/to/agni/dist/cli.js --prompt {prompt}' /path/to/repo
 ```
 
-Alternatively, place the executable `dist/cli.js` on PATH as `core-agent`, retaining
+Alternatively, place the executable `dist/cli.js` on PATH as `agni`, retaining
 its adjacent chunks, and use:
 
 ```sh
-px0 -agent 'core-agent --prompt {prompt}' /path/to/repo
+px0 -agent 'agni --prompt {prompt}' /path/to/repo
 ```
 
 px0 substitutes the prompt as an argument and sets the workspace working directory.
@@ -59,7 +59,7 @@ By default the agent may edit and run shell commands while you review in px0.
 For an agent that only reads, searches, and lists files:
 
 ```sh
-px0 -agent 'core-agent --read-only --prompt {prompt}' /path/to/repo
+px0 -agent 'agni --read-only --prompt {prompt}' /path/to/repo
 ```
 
 The native tools include line-based reads, ripgrep, directory listing, internet search, exact string
@@ -115,7 +115,8 @@ version flags avoid importing the runtime. The build metadata and startup bounda
 test prevent accidental inclusion of browser, Electron, extension-registry, or
 chat-entitlement code.
 
-Library consumers can import `CoreAgentHarness` from `dist/index.js` and supply the
+Library consumers can import `AgniHarness` and its `IAgniHarnessHost` contract from
+`dist/index.js` (the previous `CoreAgentHarness` export remains available) and supply the
 host contract defined in `coreAgentHarnessRuntime.ts`: prepare context, send model
 requests, invoke tools, log, and optionally record observability. The loop itself
 owns scheduling, compaction, mission state, stall recovery, and completion evidence.

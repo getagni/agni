@@ -50,7 +50,7 @@ export async function searchWeb(queryInput: unknown, providerInput: unknown, max
 	let timedOut = false;
 	const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 12000);
 	try {
-		const response = await fetcher(url, { headers: { accept: 'application/json', 'user-agent': 'CoreAgentHarness/0.1 (https://github.com/annanay25/vscode)' }, signal: controller.signal });
+		const response = await fetcher(url, { headers: { accept: 'application/json', 'user-agent': 'Agni/0.1 (https://github.com/annanay25/vscode)' }, signal: controller.signal });
 		if (!response.ok) { throw new Error(`${provider} search returned HTTP ${response.status}${provider === 'searxng' && response.status === 403 ? ' (enable JSON format in SearXNG)' : ''}.`); }
 		const payload: unknown = await response.json();
 		if (!payload || typeof payload !== 'object') { throw new Error(`${provider} returned invalid JSON.`); }

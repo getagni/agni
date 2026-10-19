@@ -52,7 +52,7 @@ async function checkForUpdates(): Promise<void> {
 		if (isNewerVersion(tag, version)) {
 			if (localStorage.getItem(dismissedUpdateKey) !== tag) {
 				availableVersion = tag;
-				element('update-message').textContent = `Core Agent ${tag} is available`;
+				element('update-message').textContent = `Agni ${tag} is available`;
 				element('open-release').textContent = 'View release';
 				element('update-toast').hidden = false;
 			}
@@ -183,7 +183,7 @@ function render(): void {
 	const awaitingAnswer = task?.messages.some(message => message.role === 'questions' && !message.answered);
 	element('send').textContent = running ? '■' : '↑'; element('send').setAttribute('aria-label', running ? 'Stop task' : 'Send message');
 	element('send').title = running ? 'Stop task' : 'Send message';
-	element('status').textContent = running ? 'Core Agent is working locally' : awaitingAnswer ? 'Waiting for your answer' : task?.status === 'stopped' ? 'Stopped · Send a message to continue' : state.settings.webSearchEnabled && state.settings.webSearchStatus === 'error' ? 'Web search unavailable · Check Settings' : 'Runs locally on your machine';
+	element('status').textContent = running ? 'Agni is working locally' : awaitingAnswer ? 'Waiting for your answer' : task?.status === 'stopped' ? 'Stopped · Send a message to continue' : state.settings.webSearchEnabled && state.settings.webSearchStatus === 'error' ? 'Web search unavailable · Check Settings' : 'Runs locally on your machine';
 	if (state.reviewUrl !== previousReview) { previousReview = state.reviewUrl; if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } else { element<HTMLIFrameElement>('px0').removeAttribute('src'); } }
 	element('px0').hidden = !state.reviewUrl; element('review-placeholder').hidden = !!state.reviewUrl;
 	const reviewText = element('review-placeholder').querySelector('p'); if (reviewText) { reviewText.textContent = state.reviewError || (state.workspace ? 'Starting px0…' : 'Open a project to browse files and review the agent’s changes.'); }

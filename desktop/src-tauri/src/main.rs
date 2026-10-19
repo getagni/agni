@@ -75,7 +75,7 @@ fn main() {
 			app.manage(Runtime { child: Mutex::new(Some(child)), connection });
 			Ok(())
 		})
-		.build(tauri::generate_context!()).expect("Could not start Core Agent");
+		.build(tauri::generate_context!()).expect("Could not start Agni");
 	app.run(|app, event| {
 		if let tauri::RunEvent::Exit = event {
 			if let Some(mut child) = app.state::<Runtime>().child.lock().unwrap().take() {

@@ -269,7 +269,7 @@ export class CoreAgentHarnessRuntime {
 					});
 					this.host.log.error('[CoreAgent] harness iteration failed', err);
 					const message = err instanceof Error ? err.message : String(err);
-					progress([{ kind: 'markdownContent', content: { value: localize('coreAgent.error', 'Core Agent error: {0}', message) } }]);
+					progress([{ kind: 'markdownContent', content: { value: localize('coreAgent.error', 'Agni error: {0}', message) } }]);
 					collector.addError({ message });
 					return finish(CoreAgentHarnessStopReason.Error, { errorDetails: { message } }, CoreAgentMissionTerminalState.Failed);
 				}

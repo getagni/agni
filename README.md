@@ -1,8 +1,8 @@
-# Core Agent
+# Agni
 
 A standalone coding-agent harness and desktop app. The desktop uses Tauri, a local Node service, and px0 for file browsing and diff review.
 
-- `harness`: model transport, agent loop, native tools, workspace instructions and skills, cancellation, context compaction, and Grafana exports. Exposes the `@core-agent/harness` library and `core-agent` CLI.
+- `harness`: model transport, agent loop, native tools, workspace instructions and skills, cancellation, context compaction, and Grafana exports. Exposes the `@core-agent/harness` library and `agni` CLI (`core-agent` remains available as an alias).
 - `desktop`: chat UI, saved tasks, interactive questions, GPT-4o titles, and the native desktop shell.
 
 ## Development
@@ -18,7 +18,7 @@ npm test
 npm run dev
 ```
 
-`npm run desktop:build` produces the native application. On macOS it is written to `desktop/src-tauri/target/release/bundle/macos/Core Agent.app`.
+`npm run desktop:build` produces the native application. On macOS it is written to `desktop/src-tauri/target/release/bundle/macos/Agni.app`.
 
 Configure the model endpoint and token in desktop Settings, or export `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` before launching the CLI. The default model remains `z-ai/glm-5.2`. See [.env.example](.env.example) for optional Grafana configuration; secrets must stay in ignored environment files.
 
