@@ -63,7 +63,19 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					if (!p.isRegexp) { args.push('--fixed-strings'); }
 					if (typeof p.glob === 'string') { args.push('--glob', p.glob); }
 					args.push('--', p.query, await filePath(p.path ?? '.'));
-					const result = await runProcess('rg', args, cwd, token, 30000);
+					let result: { text: string; code: number };
+					try {
+						result = await runProcess('rg', args, cwd, token, 30000);
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+							throw new Error(
+								'ripgrep (rg) is not installed in this environment, so grep_search cannot run. ' +
+								'Fall back to run_shell and search with the system grep, e.g. `grep -rn --include=\'<glob>\' -- <query> <path>` ' +
+								'(use `find <path> -type f -name \'<glob>\' -print0 | xargs -0 grep -n -- <query>` if a glob filter is needed).'
+						);
+						}
+						throw error;
+					}
 					if (result.code > 1) { throw new Error(result.text); }
 					text = result.text.split('\n').slice(0, integer(p.maxResults, 200, 1, 2000)).join('\n');
 					break;
