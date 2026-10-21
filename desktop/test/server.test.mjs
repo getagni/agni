@@ -220,6 +220,7 @@ test('partial model text reaches the UI before completion and provider errors re
 	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-stream-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	let finish;
+	let closeStream;
 	let fail = false;
 	const model = createServer(async (req, res) => {
 		let body = ''; for await (const chunk of req) { body += chunk; }
@@ -228,7 +229,8 @@ test('partial model text reaches the UI before completion and provider errors re
 		if (fail) { res.writeHead(500).end('Provider unavailable'); return; }
 		res.writeHead(200, { 'content-type': 'text/event-stream' });
 		res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'First token' } }] })}\n\n`);
-		finish = () => res.end('data: [DONE]\n\n');
+		finish = () => res.write('data: [DONE]\n\n');
+		closeStream = () => res.end();
 	});
 	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
 	t.after(() => { model.closeAllConnections(); model.close(); });
@@ -247,8 +249,9 @@ test('partial model text reaches the UI before completion and provider errors re
 	await app.api(`/tasks/${task.id}/send`, { prompt: 'Hello', readOnly: true });
 	assert.match(await streamed, /First token/);
 	assert.equal((await app.api('/state')).tasks[0].status, 'running');
-	finish(); abort.abort();
+	finish();
 	await waitFor(async () => (await app.api('/state')).tasks[0].status === 'idle');
+	closeStream(); abort.abort();
 	fail = true;
 	await app.api(`/tasks/${task.id}/send`, { prompt: 'Try again', readOnly: true });
 	const failed = await waitFor(async () => { const task = (await app.api('/state')).tasks[0]; return task.status === 'error' && task; });

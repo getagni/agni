@@ -52,7 +52,7 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 			const calls = new OpenAiStreamingToolCallAccumulator();
 			let pending = '';
 			try {
-				while (true) {
+				streamLoop: while (true) {
 					const { done, value } = await reader.read();
 					pending += decoder.decode(value, { stream: !done });
 					const lines = pending.split('\n');
@@ -60,7 +60,8 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 					for (const line of lines) {
 						if (!line.startsWith('data:')) { continue; }
 						const data = line.slice(5).trim();
-						if (!data || data === '[DONE]') { continue; }
+						if (!data) { continue; }
+						if (data === '[DONE]') { break streamLoop; }
 						captureMetadata(data);
 						applySseToolCallsFromDataLine(data, calls);
 						const parts = extractPartsFromSseDataLine(data);
