@@ -5,7 +5,7 @@
 import { suite, test } from 'node:test';
 import assert from 'assert';
 import { buildAvoidDestructiveActionsSection } from '../../src/harness/prompts/sections/avoidDestructiveActions.js';
-import { AGENT_MODE_BEHAVIOR } from '../../src/harness/prompts/coreAgentPromptShared.js';
+import { buildAgentModeBehaviorSection } from '../../src/harness/prompts/coreAgentPromptShared.js';
 import { buildDoingTasksSection } from '../../src/harness/prompts/sections/doingTasks.js';
 import { buildSafetySection } from '../../src/harness/prompts/sections/safety.js';
 import { buildToolUseSection } from '../../src/harness/prompts/sections/toolUse.js';
@@ -93,8 +93,9 @@ suite('CoreAgent prompt sections', () => {
 	});
 
 	test('agent mode behavior requires Mission-ranked verification before saying done', () => {
-		assert.match(AGENT_MODE_BEHAVIOR, /Mission ranking/i);
-		assert.doesNotMatch(AGENT_MODE_BEHAVIOR, /compile and run tests before saying done/i);
+		const section = buildAgentModeBehaviorSection();
+		assert.match(section, /Mission ranking/i);
+		assert.doesNotMatch(section, /compile and run tests before saying done/i);
 	});
 
 	test('workspace skills tell the model to read matching skill files', () => {

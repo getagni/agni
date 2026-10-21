@@ -18,11 +18,12 @@ import { buildUserFacingChangesSection } from './sections/userFacingChanges.js';
 import { buildWorkspaceInstructionsSection } from './sections/workspaceInstructions.js';
 import { buildWorkspaceSkillsSection } from './sections/workspaceSkills.js';
 import {
-	AGENT_MODE_BEHAVIOR,
 	assemblePrompt,
 	buildEnvironmentSection,
-	CORE_AGENT_IDENTITY,
-	CORE_AGENT_TOOL_CALLING_INSTRUCTIONS,
+	buildAgentModeBehaviorSection,
+	buildAgentModeInstructionsSection,
+	buildCoreAgentIdentitySection,
+	buildCoreAgentToolCallingInstructionsSection,
 	ICoreAgentPromptContext,
 } from './coreAgentPromptShared.js';
 
@@ -39,7 +40,7 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 
 	return assemblePrompt(
 		[
-			CORE_AGENT_IDENTITY,
+			buildCoreAgentIdentitySection(),
 			buildSafetySection(),
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
@@ -53,9 +54,9 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildAvoidDestructiveActionsSection(),
 			buildToolUseSection({ mode: 'agent', webSearchEnabled: context.webSearchEnabled }),
 			buildOutputEfficiencySection({ maxWordsBetweenTools: 50 }),
-			AGENT_MODE_BEHAVIOR,
-			CORE_AGENT_TOOL_CALLING_INSTRUCTIONS,
-			'You are in Agent mode. Complete coding tasks autonomously using the available tools.',
+			buildAgentModeBehaviorSection(),
+			buildCoreAgentToolCallingInstructionsSection(),
+			buildAgentModeInstructionsSection(),
 		],
 		dynamicParts.filter((part): part is string => !!part),
 	);

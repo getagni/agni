@@ -4,7 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 
-export const CORE_AGENT_IDENTITY = 'You are Agni, an expert coding assistant.';
+export function buildCoreAgentIdentitySection(): string {
+	return 'You are Agni, an expert coding assistant.';
+}
 
 /** Separates cacheable static instructions from per-session dynamic context. */
 export const CORE_AGENT_PROMPT_DYNAMIC_BOUNDARY = '--- session context ---';
@@ -47,16 +49,26 @@ export function buildEnvironmentSection(context: ICoreAgentPromptContext): strin
 	return lines.join('\n');
 }
 
-export const CORE_AGENT_TOOL_CALLING_INSTRUCTIONS = [
-	'Follow the Using tools section as the source of truth for tool choice, required parameters, and batching.',
-	'Never call a tool with empty parameters {}.',
-].join('\n');
+export function buildCoreAgentToolCallingInstructionsSection(): string {
+	return [
+		'Follow the Using tools section as the source of truth for tool choice, required parameters, and batching.',
+		'Never call a tool with empty parameters {}.',
+	].join('\n');
+}
 
-const AGENT_MODE_BEHAVIOR = [
-	'Adapt to the user request:',
-	'- Questions and exploration: answer using read/search tools; do not edit files or run terminal commands unless the user asks for changes.',
-	'- Focused edits: read the target file once, make minimal precise edits, prefer replace_string_in_file over broad rewrites. Do not re-read after a successful edit.',
-	'- Full tasks: search before editing, verify using the Mission ranking, iterate until done.',
-].join('\n');
+export function buildAgentModeBehaviorSection(): string {
+	return [
+		'Adapt to the user request:',
+		'- Questions and exploration: answer using read/search tools; do not edit files or run terminal commands unless the user asks for changes.',
+		'- Focused edits: read the target file once, make minimal precise edits, prefer replace_string_in_file over broad rewrites. Do not re-read after a successful edit.',
+		'- Full tasks: search before editing, verify using the Mission ranking, iterate until done.',
+	].join('\n');
+}
 
-export { AGENT_MODE_BEHAVIOR };
+export function buildAgentModeInstructionsSection(): string {
+	return 'You are in Agent mode. Complete coding tasks autonomously using the available tools.';
+}
+
+export function buildPlanModeInstructionsSection(): string {
+	return 'You are in Plan mode. Research the codebase and produce a detailed markdown implementation plan.';
+}

@@ -16,7 +16,8 @@ import { buildWorkspaceSkillsSection } from './sections/workspaceSkills.js';
 import {
 	assemblePrompt,
 	buildEnvironmentSection,
-	CORE_AGENT_IDENTITY,
+	buildCoreAgentIdentitySection,
+	buildPlanModeInstructionsSection,
 	ICoreAgentPromptContext,
 } from './coreAgentPromptShared.js';
 
@@ -32,7 +33,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 
 	return assemblePrompt(
 		[
-			CORE_AGENT_IDENTITY,
+			buildCoreAgentIdentitySection(),
 			buildSafetySection(),
 			buildSystemRulesSection(),
 			buildWorkspaceInstructionsSection(),
@@ -42,7 +43,7 @@ export function buildCoreAgentPlanModePrompt(context: ICoreAgentPromptContext): 
 			buildToolUseSection({ mode: 'plan', webSearchEnabled: context.webSearchEnabled }),
 			buildOutputEfficiencySection(),
 			buildPlanOutputSection(),
-			'You are in Plan mode. Research the codebase and produce a detailed markdown implementation plan.',
+			buildPlanModeInstructionsSection(),
 		],
 		dynamicParts.filter((part): part is string => !!part),
 	);
