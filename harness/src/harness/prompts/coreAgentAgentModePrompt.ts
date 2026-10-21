@@ -12,6 +12,7 @@ import { buildMissionSection } from './sections/mission.js';
 import { buildOutputEfficiencySection } from './sections/outputEfficiency.js';
 import { buildSafetySection } from './sections/safety.js';
 import { buildSystemRulesSection } from './sections/systemRules.js';
+import { buildTestingSection } from './sections/testing.js';
 import { buildToolUseSection } from './sections/toolUse.js';
 import { buildUserFacingChangesSection } from './sections/userFacingChanges.js';
 import { buildWorkspaceInstructionsSection } from './sections/workspaceInstructions.js';
@@ -45,6 +46,7 @@ export function buildCoreAgentAgentModePrompt(context: ICoreAgentPromptContext):
 			buildWorkspaceSkillsSection(),
 			buildMissionSection(CoreAgentHarnessMode.Agent),
 			buildDoingTasksSection({ allowEdits: true, allowTerminal: true }),
+			buildTestingSection(),
 			buildUserFacingChangesSection(),
 			buildBiasToActionSection(),
 			buildActionsWithCareSection(),
