@@ -109,12 +109,26 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					if (typeof p.command !== 'string' || !p.command.trim()) { throw new Error('command is required'); }
 					const shell = process.env.SHELL || '/bin/sh';
 					const shellName = basename(shell);
+					let shellInfo: string;
+					try {
+						const probe = await runProcess(shell, ['-c', 'printf "shell=%s\\nbash=%s\\nzsh=%s\\n" "$0" "${BASH_VERSION:-}" "${ZSH_VERSION:-}"'], cwd, token, 5000);
+						if (probe.code !== 0) { throw new Error(probe.text.trim() || `probe exited ${probe.code}`); }
+						const fields = Object.fromEntries(probe.text.trim().split('\n').map(line => {
+							const separator = line.indexOf('=');
+							return [line.slice(0, separator), line.slice(separator + 1)];
+						}));
+						const family = fields.bash ? `bash ${fields.bash}` : fields.zsh ? `zsh ${fields.zsh}` : `${fields.shell || shellName} (POSIX-style)`;
+						shellInfo = `Shell: ${shell} (${family}). Adapt command syntax to this shell; when syntax is rejected, rewrite the command using syntax supported by the reported shell.`;
+					} catch (error) {
+						throw new Error(`Cannot start the configured shell ${shell}: ${error instanceof Error ? error.message : String(error)}. Set SHELL to an installed shell or use a POSIX-compatible command.`);
+					}
 					const posixShell = /^(?:sh|bash|zsh|ksh|dash|ash)$/.test(shellName);
 					// Keep a failed command visible when the agent pipes output through tail or tee.
 					// Some /bin/sh implementations lack pipefail, so probe it in a subshell.
 					const command = posixShell ? `if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi\n${p.command}` : p.command;
 					const result = await runProcess(shell, ['-c', command], cwd, token, integer(p.timeout, 120000, 1, 600000));
-					text = `Exit code: ${result.code}\n${result.text}`;
+					text = `Exit code: ${result.code}\n${result.text}${result.code !== 0 ? `\n${shellInfo}` : ''}`;
+					if (result.code === 1 && !result.text.trim()) { text += '\nThe command exited with status 1 and produced no output. Check its operands, inputs, and documented exit-status behavior before retrying.'; }
 					return { content: [{ kind: 'text', value: text }], toolResultError: result.code !== 0 };
 				}
 				case AskQuestionsToolId:

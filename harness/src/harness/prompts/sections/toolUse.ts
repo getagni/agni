@@ -19,6 +19,7 @@ export function buildToolUseSection(options: IToolUseSectionOptions): string {
 		`Use ${listDir} instead of ls/find for directory listings.`,
 		`Use ${replaceString} for a single unique replacement and ${applyPatch} for multiple hunks in an existing file. Copy oldString from the latest file read exactly: leading tabs and spaces count. If an edit reports a mismatch, use its line and indentation details to correct the call; do not retry unchanged arguments.`,
 		`Use ${runShell} for one-off shell commands (tests, builds, git status). Each call runs in an isolated sandboxed subprocess. Use background jobs only for long builds, watchers, or servers.`,
+		`Use syntax supported by the shell reported in the task context or by ${runShell} diagnostics. If a command fails with a shell syntax or invocation error, adapt it to the reported shell and use the diagnostic guidance before retrying.`,
 		`Call independent read/search tools in the same turn (up to 8): multiple grep_search, ${options.webSearchEnabled === false ? '' : 'web_search, '}read_file, and list_dir calls together. Do not search serially when the next query does not depend on the previous result.`,
 		`Serialize edits, shell, and interactive tools. Never mix an edit with a read of the same file in one turn.`,
 		`Do not re-read a file after a successful ${replaceString} or ${applyPatch} unless verification needs its contents. After a failed edit, read the relevant lines when the error does not give enough detail to correct the match.`,
