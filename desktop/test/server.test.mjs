@@ -216,7 +216,7 @@ test('unreadable optional telemetry file does not block opening a project', { ti
 	await app.stop();
 });
 
-test('partial model text reaches the UI before completion and provider errors remain visible', { timeout: 15000 }, async t => {
+test('finish_reason clears the running state even when the provider keeps its stream open', { timeout: 15000 }, async t => {
 	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-stream-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	let finish;
@@ -229,7 +229,7 @@ test('partial model text reaches the UI before completion and provider errors re
 		if (fail) { res.writeHead(500).end('Provider unavailable'); return; }
 		res.writeHead(200, { 'content-type': 'text/event-stream' });
 		res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'First token' } }] })}\n\n`);
-		finish = () => res.write('data: [DONE]\n\n');
+		finish = () => res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`);
 		closeStream = () => res.end();
 	});
 	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));

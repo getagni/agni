@@ -63,14 +63,19 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 						if (!data) { continue; }
 						if (data === '[DONE]') { break streamLoop; }
 						captureMetadata(data);
+						const finishReason = (JSON.parse(data) as { choices?: { finish_reason?: unknown }[] }).choices?.[0]?.finish_reason;
 						applySseToolCallsFromDataLine(data, calls);
 						const parts = extractPartsFromSseDataLine(data);
 						if (parts.text) { yield { type: 'text', value: parts.text }; }
 						if (parts.reasoning) { yield { type: 'thinking', value: parts.reasoning }; }
+						// Some OpenAI-compatible providers send a terminal finish_reason but
+						// leave the SSE connection open. Honor the signal after processing
+						// this final chunk so the caller can finish the conversation turn.
+						if (finishReason !== undefined && finishReason !== null) { break streamLoop; }
 					}
 					if (done) { break; }
 				}
-			} finally { await reader.cancel(); }
+			} finally { void reader.cancel().catch(() => {}); }
 			yield* openAiToolCallsToChatParts(calls.getCompletedToolCalls());
 		} finally { subscription.dispose(); }
 	}
