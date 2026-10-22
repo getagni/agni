@@ -22,6 +22,19 @@ GLM provider preferences, and reasoning settings are retained. Override the mode
 with `--model`. Credentials come from the process environment; the CLI does not
 search for or load `.env` files.
 
+Every `run_shell` command is gated immediately before execution by Jev 1.14 on
+OpenRouter (`typesafe/jev-1.14`). Jev uses the existing `CUSTOM_LLM_TOKEN` as
+its OpenRouter bearer token; no second credential setting is needed. The configured
+token must be accepted by OpenRouter for Jev requests.
+Each Jev decision is exported as a child generation in the same Agent Observability
+conversation, with provider/model, the safety classification, and token usage when
+OpenRouter returns it. Generation content follows the configured Agento11y capture
+mode.
+Jev receives the command and working directory and classifies it as `safe` or
+`unsafe`; Agni executes only a `safe` result with at least 0.85 probability.
+Uncertain decisions and Jev/API failures block execution. This decision gate is
+an additional safeguard, not a substitute for command isolation or review.
+
 ```sh
 node harness/dist/cli.js --cwd /path/to/repo --prompt 'Explain the request lifecycle'
 ```

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tmpdir } from 'node:os';
 import { existsSync } from 'node:fs';
-import { CancellationToken } from '../../src/contracts.js';
+import { CancellationToken, Resource, type IModelDecisionObservation } from '../../src/contracts.js';
 import { CORE_AGENT_RUN_SHELL_TOOL_ID } from '../../src/coreAgentConstants.js';
 import { createTools } from '../../src/tools.js';
 
@@ -11,7 +11,7 @@ test('run_shell reports a failed command piped through tail', { skip: process.pl
 	const priorShell = process.env.SHELL;
 	process.env.SHELL = '/bin/bash';
 	try {
-		const tools = createTools(tmpdir(), false, () => {});
+		const tools = createTools(tmpdir(), false, () => {}, true, false, async () => ({ safe: true, detail: 'test approval' }));
 		const result = await tools.invoke({
 			callId: 'pipeline-failure',
 			toolId: CORE_AGENT_RUN_SHELL_TOOL_ID,
@@ -23,4 +23,27 @@ test('run_shell reports a failed command piped through tail', { skip: process.pl
 		if (priorShell === undefined) { delete process.env.SHELL; }
 		else { process.env.SHELL = priorShell; }
 	}
+});
+
+test('run_shell asks for permission on unsafe Jev decisions and executes only after exact approval', { skip: process.platform === 'win32' || !existsSync('/bin/bash') }, async () => {
+	let approved = false;
+	let prompted = '';
+	let observation: IModelDecisionObservation | undefined;
+	const questions: { question: string; choices: { label: string }[] }[][] = [];
+	const tools = createTools(tmpdir(), false, values => questions.push(values), true, false,
+		async () => ({ safe: false, detail: 'Jev classified this command as unsafe.' }),
+		command => approved && command === 'printf approved',
+		(command, detail) => { prompted = `${command}: ${detail}`; });
+	const invocation = { callId: 'approval', toolId: CORE_AGENT_RUN_SHELL_TOOL_ID, parameters: { command: 'printf approved' }, context: { sessionResource: Resource.from({ scheme: 'core-agent', path: '/test' }), recordModelDecision: (record: IModelDecisionObservation) => { observation = record; } } };
+	const first = await tools.invoke(invocation, CancellationToken.None);
+	assert.equal(first.content[0]?.kind === 'text' ? first.content[0].value : '', 'SHELL_APPROVAL_REQUIRED: Stop here and wait for the user.');
+	assert.match(prompted, /printf approved.*unsafe/);
+	assert.equal(observation?.modelName, 'typesafe/jev-1.14');
+	assert.equal(observation?.provider, 'typesafe');
+	assert.match(observation?.input ?? '', /printf approved/);
+	assert.match(observation?.output ?? '', /unsafe/);
+	assert.equal(questions.length, 0); // The callback hands the pending prompt to the session owner.
+	approved = true;
+	const second = await tools.invoke(invocation, CancellationToken.None);
+	assert.match(second.content[0]?.kind === 'text' ? second.content[0].value : '', /approved/);
 });

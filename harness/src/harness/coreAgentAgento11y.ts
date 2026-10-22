@@ -46,6 +46,7 @@ export interface IAgento11yMessage {
 
 export interface ICoreAgentAgento11yGenerationStart {
 	readonly modelName: string;
+	readonly modelProvider?: string;
 	readonly messages: readonly AgentMessage[];
 	readonly systemPrompt?: string;
 	readonly parentGenerationIds?: string[];
@@ -500,7 +501,7 @@ class SdkAgento11ySession implements ICoreAgentAgento11ySession {
 			conversationTitle: conversationTitleFromText(args.conversationTitle),
 			agentName: CORE_AGENT_AGENTO11Y_AGENT_NAME,
 			agentVersion: CORE_AGENT_AGENTO11Y_AGENT_VERSION,
-			model: { provider: 'openai', name: toCoreAgentApiModelId(args.modelName) },
+			model: { provider: args.modelProvider ?? 'openai', name: toCoreAgentApiModelId(args.modelName) },
 			systemPrompt: args.systemPrompt ?? converted.systemPrompt,
 			parentGenerationIds: args.parentGenerationIds,
 			tags: args.tags,

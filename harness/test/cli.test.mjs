@@ -214,6 +214,7 @@ test('a native replacement changes the file and is returned to the shared loop',
 test('an earlier failed tool does not halt completion after a successful verification', async t => {
 	let turns = 0;
 	const f = await fixture(t, (_path, _body, res) => {
+		if (_path === '/api/alpha/decisions') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ answers: { safety: { type: 'choice', choice: 'safe', probabilities: { safe: 0.99, unsafe: 0.01 } } } })); return; }
 		const messages = [
 			{ tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'updated' }, 'edit-1')] },
 			{ tool_calls: [call('run_shell', { command: 'exit 1' }, 'failed-check')] },

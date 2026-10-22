@@ -51,6 +51,8 @@ export async function shutdownNativeObservability(): Promise<void> {
 export class NativeAgentSession {
 	private readonly discovery = new CoreAgentWorkspaceDiscoveryCache();
 	private cancellation: CancellationTokenSource | undefined;
+	private pendingShellApproval: string | undefined;
+	private readonly approvedShellCommands = new Set<string>();
 	private transcript: AgentMessage[];
 
 	constructor(readonly id: string, readonly cwd: string, history: AgentMessage[] = []) {
@@ -64,9 +66,18 @@ export class NativeAgentSession {
 	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true, autopilot = false): Promise<ICoreAgentHarnessResult> {
 		if (this.running) { throw new Error('This task is already running.'); }
 		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Configure your model endpoint and API token in Settings.'); }
+		if (this.pendingShellApproval) {
+			if (/\bRun this exact command once\b/i.test(prompt)) { this.approvedShellCommands.add(this.pendingShellApproval); }
+			this.pendingShellApproval = undefined;
+		}
 		const source = this.cancellation = new CancellationTokenSource();
 		const folder = new WorkspaceFolder({ uri: Resource.file(this.cwd), name: basename(this.cwd), index: 0 });
-		const nativeTools = createTools(this.cwd, readOnly, questions => emit({ type: 'questions', id: randomUUID(), questions }), webSearchEnabled, autopilot);
+		const nativeTools = createTools(this.cwd, readOnly, questions => emit({ type: 'questions', id: randomUUID(), questions }), webSearchEnabled, autopilot, undefined,
+			command => { if (!this.approvedShellCommands.has(command)) { return false; } this.approvedShellCommands.delete(command); return true; },
+			(command, detail) => {
+				this.pendingShellApproval = command;
+				emit({ type: 'questions', id: randomUUID(), questions: [{ question: `Jev flagged this shell command as unsafe or uncertain. ${detail}\n\n${command}`, choices: [{ label: 'Run this exact command once' }, { label: 'Do not run it' }], multiSelect: false, allowFreeformInput: false }] });
+			});
 		let currentMessages: AgentMessage[] | undefined;
 		let responseParts: ResponsePart[] = [];
 		let lastRequestLength = 0;

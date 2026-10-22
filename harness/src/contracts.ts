@@ -116,7 +116,11 @@ export interface ToolDefinition {
 }
 export interface ToolInvocation {
 	callId: string; toolId: string; parameters: Record<string, unknown>;
-	context?: { sessionResource: Resource; workingDirectory?: Resource }; chatRequestId?: string; chatStreamToolCallId?: string;
+	context?: { sessionResource: Resource; workingDirectory?: Resource; recordModelDecision?: (record: IModelDecisionObservation) => void }; chatRequestId?: string; chatStreamToolCallId?: string;
+}
+export interface IModelDecisionObservation {
+	modelName: string; provider: string; input: string; output: string; responseId?: string; responseModel?: string;
+	usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number }; error?: string;
 }
 export interface ToolTextPart { kind: 'text'; value: string }
 export interface ToolResult { content: ToolTextPart[]; toolResultError?: boolean | string; toolResultMessage?: string }

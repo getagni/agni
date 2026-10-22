@@ -9,6 +9,7 @@ import {
 	CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS,
 	CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY,
 	CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY,
+	CORE_AGENT_RUN_SHELL_TOOL_ID,
 	CORE_AGENT_RUN_SUBAGENT_TOOL_ID,
 	CORE_AGENT_STALL_THRASH_LIMIT,
 	CORE_AGENT_SUBAGENTS_CONFIG_KEY,
@@ -410,6 +411,21 @@ export class CoreAgentHarnessRuntime {
 						context: {
 							sessionResource: request.sessionResource,
 							workingDirectory: request.workingDirectory,
+							recordModelDecision: obs ? record => {
+								try {
+									const generation = obs.startGeneration({
+										modelName: record.modelName,
+										modelProvider: record.provider,
+										messages: [{ role: ChatMessageRole.User, content: [{ type: 'text', value: record.input }] }],
+										parentGenerationIds: previousGenerationId ? [previousGenerationId] : undefined,
+										tags: { ...obsTags, call_type: 'shell_safety_decision' },
+									});
+									generation.noteFirstToken();
+									generation.complete({ responseId: record.responseId, responseModel: record.responseModel ?? record.modelName, usage: record.usage, responseText: record.output, stopReason: record.error ? 'error' : 'completed', error: record.error });
+								} catch (error) {
+									this.host.log.warn('[CoreAgent][agento11y] Jev decision export failed', error);
+								}
+							} : undefined,
 						},
 						chatRequestId: request.requestId,
 						chatStreamToolCallId: call.toolCallId,
@@ -542,6 +558,9 @@ export class CoreAgentHarnessRuntime {
 							pendingAskKind = undefined;
 							stallAction = 'none';
 						}
+					}
+					if (!isError && (call.name === CORE_AGENT_TOOL_OPENAI_NAMES.runShell || call.toolId === CORE_AGENT_RUN_SHELL_TOOL_ID) && resultText.startsWith('SHELL_APPROVAL_REQUIRED:')) {
+						return this._stopForUserDecision(mission, finish, progress);
 					}
 					if ((call.name === CORE_AGENT_TOOL_OPENAI_NAMES.taskComplete || call.toolId === TaskCompleteToolId) && !isError) {
 						const decision = mission.evaluateCompletion({

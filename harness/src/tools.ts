@@ -7,6 +7,7 @@ import { CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGEN
 import { normalizeToolParameters } from './tools/coreAgentToolUtils.js';
 import { searchWeb } from './webSearch.js';
 import { firecrawlFetch } from './firecrawl.js';
+import { checkShellCommandSafety, JEV_SHELL_SAFETY_MODEL } from './jevShellSafety.js';
 
 import { parseQuestions, type AgentQuestion } from './questions.js';
 
@@ -30,7 +31,7 @@ const catalog = [
 ];
 const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID]);
 
-export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
+export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false, shellSafetyCheck = checkShellCommandSafety, isShellCommandApproved: (command: string) => boolean = () => false, requestShellApproval: (command: string, detail: string) => void = () => {}): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
 	const tools = catalog.filter(item => (webSearchEnabled || (item.id !== CORE_AGENT_WEB_SEARCH_TOOL_ID && item.id !== CORE_AGENT_WEB_FETCH_TOOL_ID)) && (!readOnly || readIds.has(item.id)));
 	const allowed = new Set(tools.map(item => item.id));
 	async function filePath(value: unknown): Promise<string> {
@@ -107,6 +108,22 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 				}
 				case CORE_AGENT_RUN_SHELL_TOOL_ID: {
 					if (typeof p.command !== 'string' || !p.command.trim()) { throw new Error('command is required'); }
+					if (!isShellCommandApproved(p.command)) {
+						const recordDecision = invocation.context?.recordModelDecision;
+						let safety: Awaited<ReturnType<typeof checkShellCommandSafety>>;
+						try {
+							safety = await shellSafetyCheck(p.command, cwd, token);
+							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: JSON.stringify({ safe: safety.safe, detail: safety.detail }), responseId: safety.responseId, responseModel: safety.responseModel, usage: safety.usage });
+						} catch (error) {
+							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: '', error: error instanceof Error ? error.message : String(error) });
+							throw error;
+						}
+						if (!safety.safe) {
+							if (autopilot) { throw new Error(`Shell command blocked in autopilot mode. ${safety.detail}`); }
+							requestShellApproval(p.command, safety.detail);
+							return { content: [{ kind: 'text', value: 'SHELL_APPROVAL_REQUIRED: Stop here and wait for the user.' }] };
+						}
+					}
 					const shell = process.env.SHELL || '/bin/sh';
 					const shellName = basename(shell);
 					let shellInfo: string;
