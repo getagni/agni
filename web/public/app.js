@@ -1,0 +1,70 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js';
+import { getAuth, createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js';
+
+const firebaseApp = initializeApp({
+	apiKey: 'AIzaSyBxupf-TS0ebfsPsfBP27SYdiE06EoIa1Y',
+	authDomain: 'agni-web-app.firebaseapp.com',
+	projectId: 'agni-web-app',
+	storageBucket: 'agni-web-app.firebasestorage.app',
+	messagingSenderId: '427476733159',
+	appId: '1:427476733159:web:42ed56d103c7a2537d2642'
+});
+const auth = getAuth(firebaseApp);
+const login = document.querySelector('#login');
+const profile = document.querySelector('#profile');
+const error = document.querySelector('#error');
+const authorizePanel = document.querySelector('#authorize-panel');
+const authorization = new URLSearchParams(location.search);
+const authorizationRequest = {
+	redirectUri: authorization.get('redirect_uri'),
+	state: authorization.get('state'),
+	codeChallenge: authorization.get('code_challenge'),
+	codeChallengeMethod: authorization.get('code_challenge_method')
+};
+const hasAuthorizationRequest = !!(authorizationRequest.redirectUri && authorizationRequest.state && authorizationRequest.codeChallenge && authorizationRequest.codeChallengeMethod === 'S256');
+let createAccount = false;
+
+document.querySelector('#create-account').addEventListener('click', event => {
+	createAccount = !createAccount;
+	document.querySelector('#login h1').textContent = createAccount ? 'Create your account' : 'Sign in to Agni';
+	document.querySelector('.primary').textContent = createAccount ? 'Create account' : 'Continue';
+	event.currentTarget.textContent = createAccount ? 'I already have an account' : 'Create an account';
+});
+document.querySelector('#login-form').addEventListener('submit', async event => {
+	event.preventDefault();
+	error.textContent = '';
+	const email = document.querySelector('#email').value.trim();
+	const password = document.querySelector('#password').value;
+	try {
+		if (createAccount) await createUserWithEmailAndPassword(auth, email, password);
+		else await signInWithEmailAndPassword(auth, email, password);
+	} catch (cause) {
+		error.textContent = cause.code === 'auth/operation-not-allowed' ? 'Email and password sign-in is not enabled for this Firebase project yet.' : cause.message;
+	}
+});
+document.querySelector('#sign-out').addEventListener('click', () => signOut(auth));
+document.querySelector('#cancel-authorize').addEventListener('click', () => location.assign('/'));
+document.querySelector('#authorize-app').addEventListener('click', async event => {
+	const button = event.currentTarget;
+	button.disabled = true;
+	document.querySelector('#authorize-error').textContent = '';
+	try {
+		const user = auth.currentUser;
+		if (!user || !hasAuthorizationRequest) throw new Error('This authorization request is incomplete. Return to Agni and try again.');
+		const response = await fetch('/oauth/authorize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...authorizationRequest, idToken: await user.getIdToken() }) });
+		const result = await response.json();
+		if (!response.ok || typeof result.callbackUrl !== 'string') throw new Error(result.error || 'Agni could not authorize this sign-in.');
+		location.assign(result.callbackUrl);
+	} catch (cause) {
+		document.querySelector('#authorize-error').textContent = cause instanceof Error ? cause.message : String(cause);
+		button.disabled = false;
+	}
+});
+onAuthStateChanged(auth, user => {
+	login.hidden = !!user;
+	profile.hidden = !user;
+	if (user) {
+		document.querySelector('#profile-email').textContent = user.email || 'Agni account';
+		authorizePanel.hidden = !hasAuthorizationRequest;
+	} else { authorizePanel.hidden = true; }
+});

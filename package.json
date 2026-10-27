@@ -6,14 +6,15 @@
   "license": "MIT",
   "workspaces": [
     "harness",
-    "desktop"
+    "desktop",
+    "functions"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w @core-agent/harness && npm run build -w core-agent-desktop",
-    "typecheck": "npm run typecheck -w @core-agent/harness && npm run typecheck -w core-agent-desktop",
+    "build": "npm run build -w @core-agent/harness && npm run build -w core-agent-desktop && npm run build -w @agni/oauth-functions",
+    "typecheck": "npm run typecheck -w @core-agent/harness && npm run typecheck -w core-agent-desktop && npm run typecheck -w @agni/oauth-functions",
     "test": "npm test -w @core-agent/harness && npm test -w core-agent-desktop",
     "dev": "npm run build -w @core-agent/harness && npm run dev -w core-agent-desktop",
     "desktop:build": "npm run build -w @core-agent/harness && npm run desktop:build -w core-agent-desktop",

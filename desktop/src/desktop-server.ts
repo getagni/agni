@@ -4,13 +4,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { mkdir, readFile, writeFile, rename, realpath, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { parseEnv } from 'node:util';
 import { requestTaskTitle } from './title.js';
 import { Px0Pane } from './px0.js';
 import type { DesktopState, Task } from './protocol.js';
 
 type SavedTask = Task & { history: NativeAgentSession['history'] };
+type AgniAccount = { uid: string; email: string; displayName: string };
+type LoginFlow = { state: string; verifier: string; challenge: string; redirectUri: string; expiresAt: number; callbackCode?: string };
 const dataDir = process.env.CORE_AGENT_DATA_DIR || resolve('.core-agent-desktop');
 await mkdir(dataDir, { recursive: true, mode: 0o700 });
 const token = process.env.CORE_AGENT_DESKTOP_TOKEN || randomUUID();
@@ -19,6 +21,9 @@ const sessions = new Map<string, NativeAgentSession>();
 const runs = new Set<Promise<void>>();
 const taskRuns = new Map<string, Promise<void>>();
 const pane = new Px0Pane();
+let loginFlow: LoginFlow | undefined;
+let agniSession: { account: AgniAccount; sessionToken: string; expiresAt: number } | undefined;
+const agniWebOrigin = 'https://agni-agent.web.app';
 const telemetryKeys = ['AGENTO11Y_ENDPOINT', 'AGENTO11Y_AUTH_TOKEN', 'AGENTO11Y_AUTH_TENANT_ID', 'AGENTO11Y_AUTH_MODE', 'AGENTO11Y_PROTOCOL', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'] as const;
 const inheritedTelemetry = Object.fromEntries(telemetryKeys.map(key => [key, process.env[key]]));
 const inheritedModelUrl = process.env.CUSTOM_LLM_URL;
@@ -157,6 +162,7 @@ async function run(task: SavedTask, prompt: string): Promise<void> {
 	catch (error) { if (task.status !== 'stopped') { task.status = 'error'; } task.messages.push({ id: randomUUID(), role: 'notice', text: error instanceof Error ? error.message : String(error) }); }
 	finally { task.history = session.history; task.updatedAt = Date.now(); for (const message of task.messages) { if (message.status === 'running') { message.status = 'error'; message.text ||= 'Interrupted'; } } await save(); broadcast(); }
 }
+function codeChallenge(verifier: string): string { return createHash('sha256').update(verifier).digest('base64url'); }
 const server = createServer(async (request, response) => {
 	const origin = request.headers.origin;
 	const address = server.address();
@@ -165,6 +171,16 @@ const server = createServer(async (request, response) => {
 	if (origin) { response.setHeader('Access-Control-Allow-Origin', origin); response.setHeader('Vary', 'Origin'); }
 	if (request.method === 'OPTIONS') { response.setHeader('Access-Control-Allow-Headers', 'content-type,x-core-agent-token'); response.setHeader('Access-Control-Allow-Methods', 'GET,POST'); response.writeHead(204).end(); return; }
 	const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+	if (pathname === '/oauth/callback' && request.method === 'GET') {
+		const callback = new URL(request.url || '/', localOrigin);
+		const code = callback.searchParams.get('code') || '';
+		const state = callback.searchParams.get('state') || '';
+		const loopback = request.socket.remoteAddress?.match(/^(::ffff:)?127\.0\.0\.1$|^::1$/);
+		if (!loopback || !loginFlow || loginFlow.expiresAt < Date.now() || loginFlow.callbackCode || !/^[A-Za-z0-9_-]{43}$/.test(code) || state !== loginFlow.state) { response.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end('<!doctype html><title>Agni sign-in</title><p>This sign-in link is invalid or expired. Return to Agni and try again.</p>'); return; }
+		loginFlow.callbackCode = code;
+		response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" }).end('<!doctype html><meta name="viewport" content="width=device-width"><title>Agni sign-in complete</title><main style="font:16px system-ui;max-width:34rem;margin:15vh auto;padding:2rem;color:#202620"><h1>Agni is authorized</h1><p>You can close this tab and return to the Agni app.</p></main>');
+		return;
+	}
 	// Static preview contains no credentials or privileged operations.
 	if (request.method === 'GET' && ['/', '/app.js', '/style.css'].includes(pathname)) {
 		try { const file = pathname === '/' ? 'index.html' : pathname.slice(1); response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'); response.end(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../ui', file))); } catch { response.writeHead(404).end(); } return;
@@ -175,10 +191,35 @@ const server = createServer(async (request, response) => {
 	try {
 		if (pathname === '/events' && request.method === 'GET') { response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); clients.add(response); response.write(`data: ${JSON.stringify(state())}\n\n`); response.on('close', () => clients.delete(response)); return; }
 		if (pathname === '/state' && request.method === 'GET') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(state())); return; }
+		if (pathname === '/oauth/session' && request.method === 'GET') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ account: agniSession?.account || null })); return; }
+		if (pathname === '/oauth/result' && request.method === 'GET') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ status: !loginFlow || loginFlow.expiresAt < Date.now() ? 'expired' : loginFlow.callbackCode ? 'authorized' : 'pending', code: loginFlow?.callbackCode })); return; }
 		if (request.method !== 'POST') { response.writeHead(404).end(); return; }
 		const input = await body(request);
 		let result: object = {};
-		if (pathname === '/workspace') { await queueWorkspace(text(input.path)); }
+		if (pathname === '/oauth/start') {
+			if (!address || typeof address === 'string') { throw new Error('Agni sign-in is unavailable.'); }
+			const verifier = randomBytes(32).toString('base64url'); const challenge = codeChallenge(verifier); const state = randomBytes(32).toString('base64url');
+			const redirectUri = `http://127.0.0.1:${address.port}/oauth/callback`;
+			loginFlow = { state, verifier, challenge, redirectUri, expiresAt: Date.now() + 5 * 60_000 };
+			const authorizationUrl = new URL(agniWebOrigin); authorizationUrl.searchParams.set('redirect_uri', redirectUri); authorizationUrl.searchParams.set('state', state); authorizationUrl.searchParams.set('code_challenge', challenge); authorizationUrl.searchParams.set('code_challenge_method', 'S256');
+			result = { authorizationUrl: authorizationUrl.href, verifier };
+		}
+		else if (pathname === '/oauth/exchange') {
+			const code = text(input.code); const verifier = text(input.verifier);
+			if (!loginFlow || loginFlow.expiresAt < Date.now() || !loginFlow.callbackCode || code !== loginFlow.callbackCode || codeChallenge(verifier) !== loginFlow.challenge) { throw new Error('Agni could not verify the authorization code. Please sign in again.'); }
+			const tokenResponse = await fetch(`${agniWebOrigin}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, verifier, redirectUri: loginFlow.redirectUri }) });
+			const tokenData = await tokenResponse.json() as { sessionToken?: string; account?: AgniAccount; expiresAt?: number; error?: string };
+			if (!tokenResponse.ok || !tokenData.sessionToken || !tokenData.account || typeof tokenData.expiresAt !== 'number') { throw new Error(tokenData.error || 'Agni could not exchange the authorization code.'); }
+			agniSession = { account: tokenData.account, sessionToken: tokenData.sessionToken, expiresAt: tokenData.expiresAt };
+			loginFlow = undefined; result = { account: agniSession.account };
+		}
+		else if (pathname === '/oauth/logout') {
+			const session = agniSession;
+			agniSession = undefined; loginFlow = undefined;
+			if (session) { void fetch(`${agniWebOrigin}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionToken: session.sessionToken }) }).catch(error => console.warn('Could not revoke Agni session:', error)); }
+		}
+		else if (pathname === '/oauth/cancel') { loginFlow = undefined; }
+		else if (pathname === '/workspace') { await queueWorkspace(text(input.path)); }
 		else if (pathname === '/settings') {
 			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing settings.'); }
 			const endpoint = new URL(text(input.endpoint)); if (!['https:', 'http:'].includes(endpoint.protocol)) { throw new Error('Use an HTTP or HTTPS model endpoint.'); }

@@ -22,6 +22,8 @@ const native = '__TAURI_INTERNALS__' in window;
 let version = '';
 let updateCheckRunning = false;
 let availableVersion = '';
+let agniAccount: { uid: string; email: string; displayName: string } | undefined;
+let agniLoginPending = false;
 const updateCheckInterval = 24 * 60 * 60 * 1000;
 const lastUpdateCheckKey = 'core-agent-last-update-check';
 const dismissedUpdateKey = 'core-agent-dismissed-update';
@@ -312,6 +314,36 @@ element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLI
 element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
 element('add-context-window').onclick = () => addContextWindowRow();
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
+function renderAgniAccount(): void {
+	element('account-status').textContent = agniLoginPending ? 'Waiting for authorization in your browser…' : agniAccount?.email || (agniAccount ? 'Signed in to Agni' : 'Not signed in');
+	element<HTMLButtonElement>('login-agni').textContent = agniLoginPending ? 'Cancel sign-in' : agniAccount ? 'Sign in with another account' : 'Login with agni-agent.web.app';
+	element<HTMLButtonElement>('logout-agni').hidden = !agniAccount;
+}
+element('login-agni').onclick = () => { void beginAgniLogin(); };
+element('logout-agni').onclick = async () => { try { await api('/oauth/logout', {}); agniAccount = undefined; renderAgniAccount(); } catch (cause) { error(cause); } };
+async function beginAgniLogin(): Promise<void> {
+	if (agniLoginPending) { agniLoginPending = false; void api('/oauth/cancel', {}); renderAgniAccount(); return; }
+	agniLoginPending = true; renderAgniAccount();
+	try {
+		const start = await api<{ authorizationUrl: string; verifier: string }>('/oauth/start', {});
+		if (native) { await invoke('open_agni_login', { url: start.authorizationUrl }); }
+		else { window.open(start.authorizationUrl, '_blank', 'noopener'); }
+		const deadline = Date.now() + 5 * 60_000;
+		while (agniLoginPending && Date.now() < deadline) {
+			await new Promise(resolve => window.setTimeout(resolve, 1000));
+			if (!agniLoginPending) { break; }
+			const result = await api<{ status: 'pending' | 'authorized' | 'expired'; code?: string }>('/oauth/result');
+			if (result.status === 'expired') { throw new Error('The Agni sign-in request expired. Please try again.'); }
+			if (result.status === 'authorized' && result.code) {
+				const completed = await api<{ account: { uid: string; email: string; displayName: string } }>('/oauth/exchange', { code: result.code, verifier: start.verifier });
+				agniAccount = completed.account;
+				break;
+			}
+		}
+		if (agniLoginPending && !agniAccount) { throw new Error('Sign-in timed out. Return to Agni and try again.'); }
+	} catch (cause) { element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); }
+	finally { agniLoginPending = false; renderAgniAccount(); }
+}
 element('settings-form').onsubmit = async event => { event.preventDefault(); const submit = element<HTMLButtonElement>('settings-save'); submit.disabled = true; element('settings-error').textContent = ''; element('web-search-status').textContent = element<HTMLInputElement>('web-search-enabled').checked ? 'Checking Firecrawl search…' : 'Web search is off.'; try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value, contextWindowOverrides: JSON.stringify(readContextWindowOverrides()), webSearchEnabled: element<HTMLInputElement>('web-search-enabled').checked, firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value, firecrawlKey: element<HTMLInputElement>('firecrawl-key').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('firecrawl-key').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('web-search-status').textContent = 'Connection failed.'; element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); } finally { submit.disabled = false; } };
 element('composer').onsubmit = async event => {
 	event.preventDefault(); if (submitting) { return; } submitting = true;
@@ -340,6 +372,7 @@ async function subscribe(): Promise<void> {
 try {
 	connection = native ? await invoke<Connection>('connection') : { endpoint: location.origin, token: location.hash.slice(1) };
 	version = native ? await invoke<string>('app_version') : '0.1.0';
+	const accountSession = await api<{ account: { uid: string; email: string; displayName: string } | null }>('/oauth/session'); agniAccount = accountSession.account || undefined; renderAgniAccount();
 	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; selectedModel = current()?.model || state.settings.model; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
 	scheduleUpdateChecks();
 } catch (cause) { error(cause); }

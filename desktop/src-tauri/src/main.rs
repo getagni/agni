@@ -22,6 +22,13 @@ fn open_latest_release() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_agni_login(url: String) -> Result<(), String> {
+	if !url.starts_with("https://agni-agent.web.app/?") || url.contains('#') || !url.contains("code_challenge_method=S256") || !url.contains("code_challenge=") || !url.contains("state=") || !url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A") { return Err("Invalid Agni sign-in URL.".into()); }
+	Command::new("open").arg(url).spawn()
+		.map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
 	tauri::async_runtime::spawn_blocking(move || {
 		app.dialog().file().set_title("Open a Project").blocking_pick_folder()
@@ -32,7 +39,7 @@ async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
 fn main() {
 	let app = tauri::Builder::default()
 		.plugin(tauri_plugin_dialog::init())
-		.invoke_handler(tauri::generate_handler![connection, choose_folder, app_version, open_latest_release])
+		.invoke_handler(tauri::generate_handler![connection, choose_folder, app_version, open_latest_release, open_agni_login])
 		.setup(|app| {
 			let resource = app.path().resource_dir()?.join("resources");
 			let data = app.path().app_data_dir()?;

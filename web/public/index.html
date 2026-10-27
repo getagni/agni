@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="theme-color" content="#171916">
+	<title>Agni Account</title>
+	<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+	<main class="shell">
+		<a class="brand" href="/"><span class="mark">a</span> Agni</a>
+		<section id="login" class="card">
+			<p class="eyebrow">AGNI ACCOUNT</p>
+			<h1>Sign in to Agni</h1>
+			<p class="lede">Use your account to authorize Agni and view your usage.</p>
+			<form id="login-form">
+				<label for="email">Email</label>
+				<input id="email" type="email" autocomplete="email" required>
+				<label for="password">Password</label>
+				<input id="password" type="password" autocomplete="current-password" minlength="6" required>
+				<p id="error" role="alert"></p>
+				<button class="primary" type="submit">Continue</button>
+			</form>
+			<button id="create-account" class="quiet" type="button">Create an account</button>
+		</section>
+		<section id="profile" class="card" hidden>
+			<p class="eyebrow">YOUR ACCOUNT</p>
+			<h1>Welcome to Agni</h1>
+			<p id="profile-email" class="lede"></p>
+			<div id="authorize-panel" class="authorize" hidden>
+				<p class="eyebrow">APP PERMISSION</p>
+				<h2>Authorize Agni Desktop?</h2>
+				<p class="lede">Agni Desktop will receive a sign-in session for this account.</p>
+				<p id="authorize-error" role="alert"></p>
+				<button id="authorize-app" class="primary" type="button">Authorize Agni Desktop</button>
+				<button id="cancel-authorize" class="quiet" type="button">Cancel</button>
+			</div>
+			<div class="usage"><span>Usage</span><strong>—</strong><small>No usage recorded yet</small></div>
+			<button id="sign-out" class="quiet" type="button">Sign out</button>
+		</section>
+		<footer>Agni account · Secure sign-in</footer>
+	</main>
+	<script type="module" src="/app.js"></script>
+</body>
+</html>

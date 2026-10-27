@@ -24,6 +24,9 @@ extensions/**/out/
 .superpowers/
 .claude/
 
+# Compiled Firebase Functions output.
+functions/lib/
+
 .tmp/
 __pycache__/
 jobs/
