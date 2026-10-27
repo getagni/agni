@@ -63,7 +63,7 @@ export class NativeAgentSession {
 	get running(): boolean { return !!this.cancellation; }
 	cancel(): void { this.cancellation?.cancel(); }
 
-	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true, autopilot = false): Promise<ICoreAgentHarnessResult> {
+	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true, autopilot = false, inputWindowTokens?: number): Promise<ICoreAgentHarnessResult> {
 		if (this.running) { throw new Error('This task is already running.'); }
 		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Configure your model endpoint and API token in Settings.'); }
 		if (this.pendingShellApproval) {
@@ -123,7 +123,7 @@ export class NativeAgentSession {
 						if (!streamed.startsWith(part.content.value)) { emit({ type: 'notice', text: part.content.value }); }
 					}
 				}
-			}, [], source.token, { collectStructuredOutcome: true });
+			}, [], source.token, { collectStructuredOutcome: true, inputWindowTokens });
 		} finally {
 			if (currentMessages) {
 				this.transcript = currentMessages.slice(1);

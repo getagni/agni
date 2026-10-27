@@ -73,6 +73,26 @@ function scheduleUpdateChecks(): void {
 }
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
 function modelChoice(): string { return element<HTMLSelectElement>('model-select').value || selectedModel || state.settings.model; }
+function renderContextWindowRows(overrides: Record<string, number>): void {
+	const container = element('context-window-rows');
+	container.replaceChildren();
+	for (const [modelId, tokens] of Object.entries(overrides)) { addContextWindowRow(modelId, tokens); }
+}
+function addContextWindowRow(modelId = '', tokens = 200_000): void {
+	const row = document.createElement('div'); row.className = 'context-window-row';
+	const modelInput = document.createElement('input'); modelInput.type = 'text'; modelInput.placeholder = 'Model ID (for example z-ai/glm-5.2)'; modelInput.value = modelId; modelInput.setAttribute('aria-label', 'Model ID');
+	const tokenInput = document.createElement('input'); tokenInput.type = 'number'; tokenInput.min = '1000'; tokenInput.max = '10000000'; tokenInput.step = '1000'; tokenInput.value = String(tokens); tokenInput.setAttribute('aria-label', 'Context size in tokens');
+	const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', 'Remove model context limit'); remove.onclick = () => row.remove();
+	row.append(modelInput, tokenInput, remove); element('context-window-rows').append(row);
+}
+function readContextWindowOverrides(): Record<string, number> {
+	const overrides: Record<string, number> = {};
+	for (const row of element('context-window-rows').querySelectorAll('.context-window-row')) {
+		const inputs = row.querySelectorAll('input'); const modelId = inputs[0]?.value.trim() || ''; const tokens = Number(inputs[1]?.value);
+		if (modelId && Number.isSafeInteger(tokens) && tokens >= 1_000 && tokens <= 10_000_000) { overrides[modelId] = tokens; }
+	}
+	return overrides;
+}
 function toolSummary(message: Message): string {
 	const name = (message.name?.replace(/^coreAgent_/, '').replace(/^core_agent_/, '').replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2') || 'Tool').toLowerCase();
 	const parameters = message.parameters as Record<string, unknown> | undefined;
@@ -289,9 +309,10 @@ element('show-sidebar').onclick = () => setSidebar(false);
 element<HTMLSelectElement>('model-select').onchange = () => { selectedModel = modelChoice(); };
 element('toggle-review').onclick = () => { element('review').hidden = !element('review').hidden; };
 element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
-element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
+element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
+element('add-context-window').onclick = () => addContextWindowRow();
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
-element('settings-form').onsubmit = async event => { event.preventDefault(); const submit = element<HTMLButtonElement>('settings-save'); submit.disabled = true; element('settings-error').textContent = ''; element('web-search-status').textContent = element<HTMLInputElement>('web-search-enabled').checked ? 'Checking Firecrawl search…' : 'Web search is off.'; try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value, webSearchEnabled: element<HTMLInputElement>('web-search-enabled').checked, firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value, firecrawlKey: element<HTMLInputElement>('firecrawl-key').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('firecrawl-key').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('web-search-status').textContent = 'Connection failed.'; element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); } finally { submit.disabled = false; } };
+element('settings-form').onsubmit = async event => { event.preventDefault(); const submit = element<HTMLButtonElement>('settings-save'); submit.disabled = true; element('settings-error').textContent = ''; element('web-search-status').textContent = element<HTMLInputElement>('web-search-enabled').checked ? 'Checking Firecrawl search…' : 'Web search is off.'; try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value, contextWindowOverrides: JSON.stringify(readContextWindowOverrides()), webSearchEnabled: element<HTMLInputElement>('web-search-enabled').checked, firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value, firecrawlKey: element<HTMLInputElement>('firecrawl-key').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('firecrawl-key').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('web-search-status').textContent = 'Connection failed.'; element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); } finally { submit.disabled = false; } };
 element('composer').onsubmit = async event => {
 	event.preventDefault(); if (submitting) { return; } submitting = true;
 	const value = prompt.value.trim();

@@ -48,62 +48,52 @@ export interface ICoreAgentCompactionResult {
 	readonly restoredMissionCard: boolean;
 }
 
+export type CoreAgentConversationSummarizer = (messages: AgentMessage[]) => Promise<string>;
+
 export async function compactCoreAgentMessages(
 	messages: AgentMessage[],
 	mission: CoreAgentMissionController,
 	countTokens: (text: string) => Promise<number>,
 	threshold = CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS,
+	summarize?: CoreAgentConversationSummarizer,
 ): Promise<ICoreAgentCompactionResult> {
 	const serialized = messages.map(messageToPlain).join('\n');
 	const tokens = await countTokens(serialized);
-	if (tokens < threshold * 0.85) {
+	if (tokens < threshold * 0.9) {
 		return { compacted: false, messages, restoredMissionCard: false };
 	}
-
-	const kept: AgentMessage[] = [];
-	const toolResultIndexes: number[] = [];
-	for (let i = 0; i < messages.length; i++) {
-		const message = messages[i]!;
-		if (message.role === ChatMessageRole.System) {
-			kept.push(message);
-			continue;
-		}
-		const isTool = message.content.some(part => part.type === 'tool_result');
-		if (isTool) {
-			toolResultIndexes.push(i);
-		}
-		kept.push(message);
+	const systemMessages = messages.filter(message => message.role === ChatMessageRole.System);
+	const conversation = messages.filter(message => message.role !== ChatMessageRole.System);
+	// Keep a recent window intact so the model retains the immediate tool-call/result sequence.
+	const recent = conversation.slice(-8);
+	const older = conversation.slice(0, -recent.length);
+	if (!older.length) {
+		return { compacted: false, messages, restoredMissionCard: false };
 	}
-
-	const staleCutoff = Math.max(0, toolResultIndexes.length - 4);
-	for (let i = 0; i < staleCutoff; i++) {
-		const index = toolResultIndexes[i]!;
-		const message = kept[index];
-		if (!message) {
-			continue;
-		}
-		kept[index] = {
-			role: ChatMessageRole.User,
-			content: message.content.map(part => {
-				if (part.type !== 'tool_result') {
-					return part;
-				}
-				return {
-					...part,
-					value: [{ type: 'text' as const, value: 'Compacted stale tool output. Full details omitted; use remaining recent results and mission state.' }],
-				};
-			}),
-		};
+	let summary: string;
+	try {
+		summary = summarize ? await summarize(older) : summarizeMessagesLocally(older);
+	} catch {
+		// Keep the original transcript if model-based summarization fails. Retrying on a later
+		// iteration is preferable to silently losing context or resending a fake compacted prompt.
+		return { compacted: false, messages, restoredMissionCard: false };
 	}
+	const summaryMessage: AgentMessage = {
+		role: ChatMessageRole.User,
+		content: [{ type: 'text', value: `Conversation summary (preserves earlier context):\n${summary}` }],
+	};
 
 	const missionCard: AgentMessage = {
 		role: ChatMessageRole.User,
 		content: [{ type: 'text', value: `Restored mission state after compaction:\n${mission.snapshotCard()}` }],
 	};
-	const system = kept[0];
-	const rest = kept.slice(1);
-	const compacted = system ? [system, missionCard, ...rest] : [missionCard, ...rest];
+	const compacted = [...systemMessages, summaryMessage, missionCard, ...recent];
 	return { compacted: true, messages: compacted, restoredMissionCard: true };
+}
+
+function summarizeMessagesLocally(messages: AgentMessage[]): string {
+	// Unit callers without a model summarizer retain the full earlier content.
+	return messages.map(message => `${message.role === ChatMessageRole.Assistant ? 'Assistant' : 'User'}: ${messageToPlain(message)}`).join('\n\n');
 }
 
 function messageToPlain(message: AgentMessage): string {

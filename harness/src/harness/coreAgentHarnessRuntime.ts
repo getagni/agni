@@ -179,7 +179,26 @@ export class CoreAgentHarnessRuntime {
 				}
 
 				if (compactionEnabled) {
-					const compacted = await compactCoreAgentMessages(messages, mission, async text => this._countTokens(modelId, text, token), options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS);
+					const compacted = await compactCoreAgentMessages(
+						messages,
+						mission,
+						async text => this._countTokens(modelId, text, token),
+						options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS,
+						async olderMessages => {
+							const request: AgentMessage[] = [
+								{ role: ChatMessageRole.System, content: [{ type: 'text', value: 'You summarize prior conversation context for an agent that must continue the same task. Preserve concrete decisions, constraints, user intent, completed work, important findings, file paths, and unresolved questions. Keep the summary concise but useful. Do not claim omitted details are retrievable.' }] },
+								{ role: ChatMessageRole.User, content: [{ type: 'text', value: `Summarize this earlier conversation context for continuation:\n\n${olderMessages.map(message => JSON.stringify(message)).join('\n')}` }] },
+							];
+							const response = await this.host.sendChatRequest(modelId, request, {}, token);
+							let summary = '';
+							for await (const part of response.stream) {
+								if (part.type === 'text') { summary += part.value; }
+							}
+							await response.result;
+							if (!summary.trim()) { throw new Error('Conversation summarization returned no text.'); }
+							return summary.trim();
+						},
+					);
 					if (compacted.compacted) {
 						messages.length = 0;
 						messages.push(...compacted.messages);

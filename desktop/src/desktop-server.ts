@@ -31,6 +31,7 @@ let tasks: SavedTask[] = [];
 let workspace = process.env.CORE_AGENT_WORKSPACE || '';
 let projects: string[] = [];
 let model = CORE_AGENT_DEFAULT_MODEL_ID;
+let contextWindowOverrides: Record<string, number> = {};
 let savedEndpoint: string | undefined;
 let webSearchEnabled = false;
 let webSearchStatus: 'unchecked' | 'ready' | 'error' = 'unchecked';
@@ -43,12 +44,13 @@ let reviewUrl = '';
 let reviewError = '';
 let closing = false;
 try {
-	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; projects?: string[]; workspace: string; model: string; endpoint?: string; webSearchEnabled?: boolean; firecrawlUrl?: string };
+	const saved = JSON.parse(await readFile(join(dataDir, 'sessions.json'), 'utf8')) as { tasks: SavedTask[]; projects?: string[]; workspace: string; model: string; endpoint?: string; webSearchEnabled?: boolean; firecrawlUrl?: string; contextWindowOverrides?: Record<string, number> };
 	if (!Array.isArray(saved.tasks)) { throw new Error('Invalid saved task list.'); }
 	tasks = saved.tasks;
 	workspace ||= saved.workspace;
 	projects = [...new Set([...(saved.projects || []), ...tasks.map(task => task.cwd), saved.workspace].filter(Boolean))];
 	model = saved.model || model;
+	contextWindowOverrides = saved.contextWindowOverrides && typeof saved.contextWindowOverrides === 'object' ? saved.contextWindowOverrides : {};
 	webSearchEnabled = saved.webSearchEnabled === true;
 	savedEndpoint = saved.endpoint;
 	if (savedEndpoint) { process.env.CUSTOM_LLM_URL ||= savedEndpoint; }
@@ -57,11 +59,11 @@ try {
 } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { console.error('Could not restore saved tasks:', error); } }
 if (workspace && !projects.includes(workspace)) { projects.unshift(workspace); }
 function state(): DesktopState {
-	return { tasks: tasks.map(({ history: _history, ...task }) => task), projects, workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID), webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev', firecrawlKeyConfigured: !!process.env.FIRECRAWL_API_KEY, webSearchStatus, webSearchMessage } };
+	return { tasks: tasks.map(({ history: _history, ...task }) => task), projects, workspace, reviewUrl, reviewError, settings: { endpoint: process.env.CUSTOM_LLM_URL || '', configured: !!(process.env.CUSTOM_LLM_URL && process.env.CUSTOM_LLM_TOKEN), model, telemetry: !!(process.env.AGENTO11Y_ENDPOINT && process.env.AGENTO11Y_AUTH_TOKEN && process.env.AGENTO11Y_AUTH_TENANT_ID), webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev', firecrawlKeyConfigured: !!process.env.FIRECRAWL_API_KEY, webSearchStatus, webSearchMessage, contextWindowOverrides } };
 }
 let saving = Promise.resolve();
 function save(): Promise<void> {
-	const content = JSON.stringify({ tasks, projects, workspace, model, endpoint: process.env.CUSTOM_LLM_URL, webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL });
+	const content = JSON.stringify({ tasks, projects, workspace, model, endpoint: process.env.CUSTOM_LLM_URL, webSearchEnabled, firecrawlUrl: process.env.FIRECRAWL_API_URL, contextWindowOverrides });
 	saving = saving.catch(() => {}).then(async () => { const file = join(dataDir, 'sessions.json'); await writeFile(file + '.tmp', content, { mode: 0o600 }); await rename(file + '.tmp', file); });
 	return saving;
 }
@@ -145,7 +147,7 @@ async function run(task: SavedTask, prompt: string): Promise<void> {
 	let session = sessions.get(task.id);
 	if (!session) { session = new NativeAgentSession(task.id, task.cwd, task.history); sessions.set(task.id, session); }
 	try {
-		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready');
+		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready', false, contextWindowOverrides[task.model]);
 		if (task.status === 'running') {
 			const reason = result.structuredOutcome?.stopReason;
 			task.status = result.errorDetails ? 'error' : reason === 'cancelled' ? 'stopped' : 'idle';
@@ -180,6 +182,15 @@ const server = createServer(async (request, response) => {
 		else if (pathname === '/settings') {
 			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing settings.'); }
 			const endpoint = new URL(text(input.endpoint)); if (!['https:', 'http:'].includes(endpoint.protocol)) { throw new Error('Use an HTTP or HTTPS model endpoint.'); }
+			let parsedContextWindowOverrides: Record<string, number> = {};
+			try {
+				const parsed = JSON.parse(text(input.contextWindowOverrides) || '{}') as unknown;
+				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { throw new Error(); }
+				for (const [modelId, value] of Object.entries(parsed)) {
+					if (!modelId.trim() || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1_000 || value > 10_000_000) { throw new Error(); }
+					parsedContextWindowOverrides[modelId] = value;
+				}
+			} catch { throw new Error('Context window overrides must be a JSON object mapping model IDs to whole token counts between 1,000 and 10,000,000.'); }
 			const firecrawlUrl = new URL(text(input.firecrawlUrl) || process.env.FIRECRAWL_API_URL || 'https://api.firecrawl.dev');
 			if (!['https:', 'http:'].includes(firecrawlUrl.protocol) || firecrawlUrl.username || firecrawlUrl.password || firecrawlUrl.pathname !== '/' || firecrawlUrl.search || firecrawlUrl.hash) { throw new Error('Enter a Firecrawl server URL, such as https://api.firecrawl.dev or http://localhost:3002.'); }
 			const firecrawlKey = text(input.firecrawlKey) || process.env.FIRECRAWL_API_KEY || '';
@@ -197,6 +208,7 @@ const server = createServer(async (request, response) => {
 			process.env.FIRECRAWL_API_URL = firecrawlUrl.href;
 			if (text(input.firecrawlKey)) { enteredFirecrawlKey = text(input.firecrawlKey); process.env.FIRECRAWL_API_KEY = enteredFirecrawlKey; }
 			model = text(input.model) || model;
+			contextWindowOverrides = parsedContextWindowOverrides;
 			webSearchEnabled = enabled;
 			webSearchConfigVersion++;
 			webSearchStatus = enabled ? 'ready' : 'unchecked'; webSearchMessage = enabled ? 'Firecrawl search is connected.' : '';
