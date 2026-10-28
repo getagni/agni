@@ -60,11 +60,29 @@ document.querySelector('#authorize-app').addEventListener('click', async event =
 		button.disabled = false;
 	}
 });
+async function loadUsage(user) {
+	const total = document.querySelector('#usage-total');
+	const lastUse = document.querySelector('#last-editor-use');
+	const message = document.querySelector('#usage-error');
+	message.textContent = '';
+	try {
+		const response = await fetch('/oauth/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'read', idToken: await user.getIdToken() }) });
+		const usage = await response.json();
+		if (!response.ok) throw new Error(usage.error || 'Usage is temporarily unavailable.');
+		total.textContent = new Intl.NumberFormat().format(usage.approximateTokens || 0);
+		lastUse.textContent = usage.lastEditorUse ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(usage.lastEditorUse)) : 'Not yet recorded';
+	} catch (cause) {
+		total.textContent = '—';
+		lastUse.textContent = 'Unavailable';
+		message.textContent = cause instanceof Error ? cause.message : 'Usage is temporarily unavailable.';
+	}
+}
 onAuthStateChanged(auth, user => {
 	login.hidden = !!user;
 	profile.hidden = !user;
 	if (user) {
 		document.querySelector('#profile-email').textContent = user.email || 'Agni account';
 		authorizePanel.hidden = !hasAuthorizationRequest;
+		void loadUsage(user);
 	} else { authorizePanel.hidden = true; }
 });

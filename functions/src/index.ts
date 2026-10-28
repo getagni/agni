@@ -32,7 +32,32 @@ export const agniOAuth = onRequest({ region: 'asia-south1', maxInstances: 5, tim
 		response.set('Access-Control-Allow-Origin', webOrigin).set('Access-Control-Allow-Methods', 'POST, OPTIONS').set('Access-Control-Allow-Headers', 'content-type').set('Access-Control-Max-Age', '600').status(204).end();
 		return;
 	}
-	const route = request.path.endsWith('/oauth/authorize') ? 'authorize' : request.path.endsWith('/oauth/token') ? 'token' : request.path.endsWith('/oauth/revoke') ? 'revoke' : '';
+	const route = request.path.endsWith('/oauth/authorize') ? 'authorize' : request.path.endsWith('/oauth/token') ? 'token' : request.path.endsWith('/oauth/revoke') ? 'revoke' : request.path.endsWith('/oauth/usage') ? 'usage' : '';
+	if (route === 'usage' && request.method === 'POST') {
+		const input = request.body as Record<string, unknown>;
+		if (request.headers.origin && request.headers.origin !== webOrigin) { fail(response, 403, 'This Agni app is not authorized.'); return; }
+		if (input.action === 'read') {
+			const idToken = input.idToken;
+			if (typeof idToken !== 'string' || !idToken || idToken.length > 16_384) { fail(response, 400, 'Invalid account request.'); return; }
+			try {
+				const decoded = await getAuth().verifyIdToken(idToken, true);
+				const snapshot = await database.collection('agniUsage').doc(decoded.uid).get();
+				const data = snapshot.data();
+				response.set('Access-Control-Allow-Origin', webOrigin).set('Vary', 'Origin').json({ approximateTokens: Number(data?.approximateTokens) || 0, lastEditorUse: data?.lastEditorUse?.toMillis?.() || null });
+			} catch { fail(response, 401, 'Please sign in again to view usage.'); }
+			return;
+		}
+		const sessionToken = input.sessionToken;
+		const approximateTokens = input.approximateTokens;
+		if (typeof sessionToken !== 'string' || !codePattern.test(sessionToken) || typeof approximateTokens !== 'number' || !Number.isSafeInteger(approximateTokens) || approximateTokens < 0 || approximateTokens > 100_000_000) { fail(response, 400, 'Invalid usage update.'); return; }
+		const sessionRef = database.collection('agniDesktopSessions').doc(digest(sessionToken));
+		const session = await sessionRef.get();
+		const account = session.data();
+		if (!account || account.expiresAt?.toMillis?.() <= Date.now()) { fail(response, 401, 'Agni session expired. Please sign in again.'); return; }
+		await database.collection('agniUsage').doc(String(account.uid)).set({ approximateTokens: FieldValue.increment(approximateTokens), lastEditorUse: FieldValue.serverTimestamp() }, { merge: true });
+		response.status(204).end();
+		return;
+	}
 	if (request.method !== 'POST' || !route) { fail(response, 404, 'Not found.'); return; }
 	if (route === 'authorize') {
 		if (request.headers.origin !== webOrigin) { fail(response, 403, 'This Agni app is not authorized.'); return; }

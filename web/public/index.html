@@ -3,13 +3,13 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="theme-color" content="#171916">
+	<meta name="theme-color" content="#f7f5f1">
 	<title>Agni Account</title>
 	<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 	<main class="shell">
-		<a class="brand" href="/"><span class="mark">a</span> Agni</a>
+		<a class="brand" href="/"><span class="mark" aria-hidden="true">✦</span> Agni</a>
 		<section id="login" class="card">
 			<p class="eyebrow">AGNI ACCOUNT</p>
 			<h1>Sign in to Agni</h1>
@@ -36,7 +36,12 @@
 				<button id="authorize-app" class="primary" type="button">Authorize Agni Desktop</button>
 				<button id="cancel-authorize" class="quiet" type="button">Cancel</button>
 			</div>
-			<div class="usage"><span>Usage</span><strong>—</strong><small>No usage recorded yet</small></div>
+			<div class="usage-card">
+				<p class="eyebrow">YOUR ACTIVITY</p>
+				<div class="usage"><span>Approx. tokens used</span><strong id="usage-total">—</strong><small>Estimated context tokens across editor runs</small></div>
+				<div class="last-use"><span class="flame" aria-hidden="true">♨</span><div><span>Last used the editor</span><strong id="last-editor-use">Loading activity…</strong></div></div>
+				<p id="usage-error" class="usage-error" role="status"></p>
+			</div>
 			<button id="sign-out" class="quiet" type="button">Sign out</button>
 		</section>
 		<footer>Agni account · Secure sign-in</footer>

@@ -153,6 +153,10 @@ async function run(task: SavedTask, prompt: string): Promise<void> {
 	if (!session) { session = new NativeAgentSession(task.id, task.cwd, task.history); sessions.set(task.id, session); }
 	try {
 		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready', false, contextWindowOverrides[task.model]);
+		if (agniSession) {
+			const approximateTokens = result.structuredOutcome?.approximateContextTokens ?? 0;
+			void fetch('https://asia-south1-agni-web-app.cloudfunctions.net/agniOAuth/oauth/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionToken: agniSession.sessionToken, approximateTokens }) }).catch(error => console.warn('Could not update Agni account usage:', error));
+		}
 		if (task.status === 'running') {
 			const reason = result.structuredOutcome?.stopReason;
 			task.status = result.errorDetails ? 'error' : reason === 'cancelled' ? 'stopped' : 'idle';
