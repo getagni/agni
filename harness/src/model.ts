@@ -34,9 +34,31 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 	const controller = new AbortController();
 	const subscription = token.onCancellationRequested(() => controller.abort());
 	if (token.isCancellationRequested) { controller.abort(); }
+	const fetchWithRetry = async (): Promise<Response> => {
+		const delays = [500, 1000];
+		for (let attempt = 0; ; attempt++) {
+			try {
+				return await fetch(url!, { method: 'POST', headers: authorizationHeader(key!), body: JSON.stringify({ ...JSON.parse(buildChatCompletionsRequestBody(model, toOpenAiMessages(messages), true, options, resolveCoreAgentRequestProfile(model, CORE_AGENT_DEFAULT_PROVIDER_ORDER))), stream_options: { include_usage: true } }), signal: controller.signal });
+			} catch (error) {
+				if (controller.signal.aborted || attempt >= delays.length) {
+					if (controller.signal.aborted) { throw error; }
+					const cause = error instanceof Error ? error : new Error(String(error));
+					const code = (cause as NodeJS.ErrnoException).cause && typeof (cause as NodeJS.ErrnoException).cause === 'object'
+						? ((cause as NodeJS.ErrnoException).cause as NodeJS.ErrnoException).code
+						: (cause as NodeJS.ErrnoException).code;
+					throw new Error(`Could not connect to the configured model service after ${attempt + 1} attempts${code ? ` (${code})` : ''}. Check your network and model endpoint, then retry the conversation.`, { cause });
+				}
+				await new Promise<void>((resolve, reject) => {
+					const onAbort = () => { clearTimeout(timer); reject(error); };
+					const timer = setTimeout(() => { controller.signal.removeEventListener('abort', onAbort); resolve(); }, delays[attempt]);
+					controller.signal.addEventListener('abort', onAbort, { once: true });
+				});
+			}
+		}
+	};
 	async function* stream(): AsyncGenerator<ResponsePart> {
 		try {
-			const response = await fetch(url!, { method: 'POST', headers: authorizationHeader(key!), body: JSON.stringify({ ...JSON.parse(buildChatCompletionsRequestBody(model, toOpenAiMessages(messages), true, options, resolveCoreAgentRequestProfile(model, CORE_AGENT_DEFAULT_PROVIDER_ORDER))), stream_options: { include_usage: true } }), signal: controller.signal });
+			const response = await fetchWithRetry();
 			if (!response.ok) { throw new Error(`Model request failed: HTTP ${response.status}`); }
 			if (!response.headers.get('content-type')?.includes('text/event-stream')) {
 				const body = await response.text();
