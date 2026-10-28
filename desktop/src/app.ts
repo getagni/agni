@@ -105,7 +105,7 @@ function renderContextWindowRows(overrides: Record<string, number>): void {
 }
 function addContextWindowRow(modelId = '', tokens = 200_000): void {
 	const row = document.createElement('div'); row.className = 'context-window-row';
-	const modelInput = document.createElement('input'); modelInput.type = 'text'; modelInput.placeholder = 'Model ID (for example z-ai/glm-5.2)'; modelInput.value = modelId; modelInput.setAttribute('aria-label', 'Model ID');
+	const modelInput = document.createElement('input'); modelInput.type = 'text'; modelInput.placeholder = 'Model ID (for example z-ai/glm-5.3)'; modelInput.value = modelId; modelInput.setAttribute('aria-label', 'Model ID');
 	const tokenInput = document.createElement('input'); tokenInput.type = 'number'; tokenInput.min = '1000'; tokenInput.max = '10000000'; tokenInput.step = '1000'; tokenInput.value = String(tokens); tokenInput.setAttribute('aria-label', 'Context size in tokens');
 	const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', 'Remove model context limit'); remove.onclick = () => row.remove();
 	row.append(modelInput, tokenInput, remove); element('context-window-rows').append(row);
@@ -209,7 +209,7 @@ function render(): void {
 	element('task-title').textContent = task?.title || 'New task';
 	element('task-title').title = task?.title || 'New task';
 	const modelSelect = element<HTMLSelectElement>('model-select');
-	const models = [...new Set(['z-ai/glm-5.2', 'openai/gpt-4o', state.settings.model, current()?.model, selectedModel].filter((value): value is string => !!value))];
+	const models = [...new Set(['z-ai/glm-5.3', 'openai/gpt-4o', state.settings.model, current()?.model, selectedModel].filter((value): value is string => !!value))];
 	const modelValue = selectedModel || task?.model || state.settings.model;
 	modelSelect.replaceChildren(...models.map(value => { const option = document.createElement('option'); option.value = value; option.textContent = value; return option; }));
 	modelSelect.value = modelValue;

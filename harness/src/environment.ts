@@ -9,7 +9,7 @@ export const CUSTOM_LLM_TOKEN_ENV = 'CUSTOM_LLM_TOKEN';
 export const CUSTOM_LLM_DEBUG_ENV = 'CUSTOM_LLM_DEBUG';
 
 /** Default model id when the endpoint does not require a specific deployment name. */
-export const CORE_AGENT_DEFAULT_MODEL_ID = 'z-ai/glm-5.2';
+export const CORE_AGENT_DEFAULT_MODEL_ID = 'z-ai/glm-5.3';
 
 const OPENROUTER_ROUTING_SUFFIX_PATTERN = /:(floor|nitro|free)$/i;
 

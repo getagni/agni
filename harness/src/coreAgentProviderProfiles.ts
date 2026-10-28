@@ -49,7 +49,7 @@ const CORE_AGENT_PROVIDER_PROFILES: readonly ICoreAgentProviderProfile[] = [
 ];
 
 export const CORE_AGENT_DEFAULT_PROVIDER_ORDER: Readonly<Record<string, readonly string[]>> = {
-	[CORE_AGENT_DEFAULT_MODEL_ID]: ['deepinfra', 'coreweave'],
+	[CORE_AGENT_DEFAULT_MODEL_ID]: ['wafer/fp4', 'deepinfra', 'coreweave'],
 };
 
 export interface ICoreAgentSelectableModel {
@@ -61,7 +61,7 @@ export interface ICoreAgentSelectableModel {
 export const CORE_AGENT_SELECTABLE_MODELS: readonly ICoreAgentSelectableModel[] = [
 	{ id: 'anthropic/claude-opus-4.8', name: 'Opus 4.8' },
 	{ id: 'openai/gpt-5.6-sol', name: 'GPT 5.6 Sol' },
-	{ id: CORE_AGENT_DEFAULT_MODEL_ID, name: 'GLM 5.2', isDefault: true },
+	{ id: CORE_AGENT_DEFAULT_MODEL_ID, name: 'GLM 5.3', isDefault: true },
 ];
 
 export function toCoreAgentApiModelId(modelId: string): string {

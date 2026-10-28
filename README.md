@@ -20,7 +20,7 @@ npm run dev
 
 `npm run desktop:build` produces the native application. On macOS it is written to `desktop/src-tauri/target/release/bundle/macos/Agni.app`.
 
-Configure the model endpoint and token in desktop Settings, or export `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` before launching the CLI. The default model remains `z-ai/glm-5.2`. See [.env.example](.env.example) for optional Grafana configuration; secrets must stay in ignored environment files.
+Configure the model endpoint and token in desktop Settings, or export `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` before launching the CLI. The default model is `z-ai/glm-5.3`, with Wafer preferred and provider fallbacks enabled. See [.env.example](.env.example) for optional Grafana configuration; secrets must stay in ignored environment files.
 
 ```sh
 node harness/dist/cli.js --cwd /path/to/project --prompt 'Explain the request lifecycle'
