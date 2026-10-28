@@ -15,6 +15,10 @@ let previousMessages = '';
 let previousQuestion = '';
 let submitting = false;
 const drafts = new Map<string, string>();
+// Messages we've shown optimistically but the server hasn't confirmed yet. Keyed by task id so a stale
+// event-stream update (e.g. the empty task broadcast from /tasks) can't wipe the user's message before the
+// /send broadcast lands. Cleared once the server's state contains the message.
+const pendingUserMessages = new Map<string, string>();
 const expandedProjects = new Set<string>();
 let selectedModel = '';
 let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
@@ -74,6 +78,25 @@ function scheduleUpdateChecks(): void {
 	window.setTimeout(() => { void checkIfDue(); }, Math.max(0, updateCheckInterval - (Date.now() - lastCheck)));
 }
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
+// Re-apply any optimistic user message the server hasn't confirmed yet, so a stale event-stream update
+// (e.g. the empty task broadcast from /tasks) can't make the just-sent message vanish. Drops an entry
+// once the server's state actually contains that message. Returns true if the displayed state changed.
+function reconcilePending(): boolean {
+	if (!pendingUserMessages.size) { return false; }
+	let changed = false;
+	for (const [taskId, text] of pendingUserMessages) {
+		const task = state.tasks.find(item => item.id === taskId);
+		if (!task) { continue; }
+		if (task.messages.some(message => message.role === 'user' && message.text === text)) {
+			pendingUserMessages.delete(taskId); // server confirmed it — stop guarding.
+			continue;
+		}
+		task.messages.push({ id: crypto.randomUUID(), role: 'user', text });
+		if (task.status === 'idle') { task.status = 'running'; }
+		changed = true;
+	}
+	return changed;
+}
 function modelChoice(): string { return element<HTMLSelectElement>('model-select').value || selectedModel || state.settings.model; }
 function renderContextWindowRows(overrides: Record<string, number>): void {
 	const container = element('context-window-rows');
@@ -352,7 +375,13 @@ element('composer').onsubmit = async event => {
 		if (current()?.status === 'running') { await api(`/tasks/${selected}/cancel`, {}); return; }
 		if (!value) { return; }
 		if (!selected) { await newTask(); if (!selected) { return; } }
-		element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() }); prompt.value = ''; drafts.delete(selected);
+		// Show the user message instantly instead of waiting for the server's event-stream update.
+		const optimistic = current();
+		if (optimistic) { optimistic.messages.push({ id: crypto.randomUUID(), role: 'user', text: value }); optimistic.status = 'running'; optimistic.updatedAt = Date.now(); pendingUserMessages.set(selected, value); previousMessages = ''; render(); }
+		prompt.value = ''; drafts.delete(selected);
+		try {
+			element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() });
+		} catch (cause) { pendingUserMessages.delete(selected); throw cause; }
 	} catch (cause) { prompt.value ||= value; error(cause); } finally { submitting = false; }
 };
 prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
@@ -364,7 +393,7 @@ async function subscribe(): Promise<void> {
 		try {
 			const response = await fetch(connection.endpoint + '/events', { headers: { 'x-core-agent-token': connection.token } }); if (!response.ok || !response.body) { throw new Error('Agent connection lost.'); }
 			const reader = response.body.pipeThrough(new TextDecoderStream()).getReader(); let buffer = '';
-			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); render(); } } }
+			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); if (reconcilePending()) { previousMessages = ''; } render(); } } }
 		} catch { /* Brief event-stream disconnects are retried below. */ }
 		await new Promise(resolve => setTimeout(resolve, 2000));
 	}

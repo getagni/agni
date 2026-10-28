@@ -286,7 +286,7 @@ const server = createServer(async (request, response) => {
 					const titleRun = requestTaskTitle(prompt).then(async title => { if (title) { task.title = title; await save(); broadcast(); } }).catch(error => console.error('Could not generate task title:', error));
 					runs.add(titleRun); void titleRun.finally(() => runs.delete(titleRun));
 				}
-				await save(); broadcast(); const running = run(task, prompt).catch(error => console.error(error)); taskRuns.set(task.id, running); runs.add(running); void running.finally(() => { runs.delete(running); if (taskRuns.get(task.id) === running) { taskRuns.delete(task.id); } });
+				broadcast(); void save().catch(error => console.error('Could not save session:', error)); const running = run(task, prompt).catch(error => console.error(error)); taskRuns.set(task.id, running); runs.add(running); void running.finally(() => { runs.delete(running); if (taskRuns.get(task.id) === running) { taskRuns.delete(task.id); } });
 			}
 		}
 		response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(result));
