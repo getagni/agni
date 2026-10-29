@@ -271,8 +271,14 @@ const server = createServer(async (request, response) => {
 				const prompt = text(input.prompt).trim(); if (!prompt) { throw new Error('Write a message first.'); }
 				const questionId = text(input.questionId);
 				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
-				if (task.status === 'running' || sessions.get(task.id)?.running) {
+				if (task.status === 'running') {
 					if (!questionId) { throw new Error('This task is already running.'); }
+					sessions.get(task.id)?.cancel();
+					await taskRuns.get(task.id);
+				} else if (sessions.get(task.id)?.running) {
+					// Cancel marks the task stopped immediately so the UI can respond, but the
+					// harness still has to unwind its current request and persist its transcript.
+					// A quick resend must wait for that cleanup before starting the next turn.
 					sessions.get(task.id)?.cancel();
 					await taskRuns.get(task.id);
 				}

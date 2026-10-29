@@ -78,6 +78,11 @@ test('desktop persists real harness conversations, tools, cancellation, and isol
 	await waitFor(() => requests.length > count);
 	await app.api(`/tasks/${task.id}/cancel`, {});
 	assert.equal((await app.api('/state')).tasks[0].status, 'stopped');
+	hold = false;
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Continue after stopping', readOnly: true });
+	const resumed = await waitFor(async () => { const item = (await app.api('/state')).tasks[0]; return item.status !== 'running' && item; });
+	assert.equal(resumed.status, 'idle');
+	assert.match(resumed.messages.at(-1).text, /Hello from the local harness/);
 	await app.stop();
 	const generations = exports.filter(item => item.path === '/api/v1/generations:export').flatMap(item => item.body.generations);
 	assert.ok(generations.length >= 3);
