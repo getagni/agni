@@ -1,5 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 import { invoke } from '@tauri-apps/api/core';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { check } from '@tauri-apps/plugin-updater';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { Connection, DesktopState, Task, Message } from './protocol.js';
@@ -26,6 +28,7 @@ const native = '__TAURI_INTERNALS__' in window;
 let version = '';
 let updateCheckRunning = false;
 let availableVersion = '';
+let pendingUpdate: Awaited<ReturnType<typeof check>> = null;
 let agniAccount: { uid: string; email: string; displayName: string } | undefined;
 let agniLoginPending = false;
 const updateCheckInterval = 24 * 60 * 60 * 1000;
@@ -50,9 +53,28 @@ async function checkForUpdates(): Promise<void> {
 	if (updateCheckRunning) { return; }
 	updateCheckRunning = true;
 	try {
+		if (native) {
+			pendingUpdate?.close();
+			pendingUpdate = null;
+			try { pendingUpdate = await check(); } catch { pendingUpdate = null; }
+			if (pendingUpdate) {
+				localStorage.setItem(lastUpdateCheckKey, String(Date.now()));
+				if (localStorage.getItem(dismissedUpdateKey) !== pendingUpdate.version) {
+					availableVersion = pendingUpdate.version;
+					element('update-message').textContent = `Agni ${pendingUpdate.version} is available`;
+					element('open-release').textContent = 'Install';
+					element('update-toast').hidden = false;
+				} else {
+					pendingUpdate.close();
+					pendingUpdate = null;
+					element('update-toast').hidden = true;
+				}
+				return;
+			}
+		}
 		const response = await fetch('https://api.github.com/repos/annanay25/vscode/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
 		if (!response.ok) { throw new Error(response.status === 404 ? 'No published releases found.' : `GitHub returned ${response.status}.`); }
-		const release = await response.json() as { tag_name?: unknown; html_url?: unknown };
+		const release = await response.json() as { tag_name?: unknown };
 		const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
 		localStorage.setItem(lastUpdateCheckKey, String(Date.now()));
 		if (isNewerVersion(tag, version)) {
@@ -76,6 +98,39 @@ function scheduleUpdateChecks(): void {
 	};
 	const lastCheck = Number(localStorage.getItem(lastUpdateCheckKey) || 0);
 	window.setTimeout(() => { void checkIfDue(); }, Math.max(0, updateCheckInterval - (Date.now() - lastCheck)));
+}
+let installing = false;
+// Downloads and installs the signed updater package through the Tauri updater, then relaunches.
+// On failure the notice restores so the user can still open the release page in a browser.
+async function installUpdate(): Promise<void> {
+	if (!pendingUpdate || installing) { return; }
+	installing = true;
+	const message = element('update-message');
+	const previousMessage = message.textContent || '';
+	const button = element<HTMLButtonElement>('open-release');
+	const dismiss = element<HTMLButtonElement>('dismiss-update');
+	button.disabled = true;
+	dismiss.disabled = true;
+	try {
+		let downloaded = 0;
+		let total = 0;
+		await pendingUpdate.downloadAndInstall(event => {
+			if (event.event === 'Started') { total = event.data.contentLength || 0; }
+			if (event.event === 'Progress') {
+				downloaded += event.data.chunkLength;
+				message.textContent = total > 0 ? `Downloading… ${Math.round((downloaded / total) * 100)}%` : `Downloading… ${downloaded} bytes`;
+			}
+		});
+		pendingUpdate = null;
+		await relaunch();
+	} catch (cause) {
+		message.textContent = previousMessage;
+		button.textContent = pendingUpdate ? 'Install' : 'View release';
+		installing = false;
+		button.disabled = false;
+		dismiss.disabled = false;
+		error(cause);
+	}
 }
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
 // Re-apply any optimistic user message the server hasn't confirmed yet, so a stale event-stream update
@@ -326,8 +381,15 @@ async function newTask(): Promise<void> {
 	try { if (!state.workspace) { await openProject(); state = await api<DesktopState>('/state'); if (!state.workspace) { return; } } drafts.set(selected, prompt.value); const task = await api('/tasks', { readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() }); selected = task.id; prompt.value = ''; state = await api<DesktopState>('/state'); render(); prompt.focus(); } catch (cause) { error(cause); }
 }
 element('open-project').onclick = () => void openProject();
-element('open-release').onclick = () => { if (native) { void invoke('open_latest_release'); } };
-element('dismiss-update').onclick = () => { localStorage.setItem(dismissedUpdateKey, availableVersion); element('update-toast').hidden = true; };
+element('open-release').onclick = () => { if (pendingUpdate) { void installUpdate(); } else if (native) { void invoke('open_latest_release'); } };
+element('dismiss-update').onclick = () => {
+	if (!installing) {
+		pendingUpdate?.close();
+		pendingUpdate = null;
+		localStorage.setItem(dismissedUpdateKey, availableVersion);
+		element('update-toast').hidden = true;
+	}
+};
 element('new-task').onclick = () => void newTask();
 element('close-sidebar').onclick = () => setSidebar(true);
 element('show-sidebar').onclick = () => setSidebar(false);

@@ -6,10 +6,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     runs-on: macos-14
     steps:
       - name: Check out repository
@@ -35,19 +36,21 @@ jobs:
       - name: Build pinned px0
         run: npm run prepare:px0
 
-      - name: Build macOS app
+      - name: Build app resources
+        run: npm run build -w @core-agent/harness && npm run build -w core-agent-desktop
+
+      - name: Build, sign, and publish updater assets
+        uses: tauri-apps/tauri-action@v0.6.2
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run desktop:build
-
-      - name: Package app bundle
-        run: ditto -c -k --sequesterRsrc --keepParent "desktop/src-tauri/target/release/bundle/macos/Agni.app" Agni-macos-arm64.zip
-
-      - name: Upload app bundle
-        uses: actions/upload-artifact@v4
         with:
-          name: Agni-macos-arm64
-          path: Agni-macos-arm64.zip
-          if-no-files-found: error
-          retention-days: 14
+          projectPath: desktop
+          tauriScript: npx tauri
+          tagName: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
+          releaseId: ${{ github.event_name == 'release' && github.event.release.id || '' }}
+          releaseDraft: false
+          uploadUpdaterJson: true
+          uploadUpdaterSignatures: true
+          uploadWorkflowArtifacts: true

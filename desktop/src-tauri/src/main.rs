@@ -39,6 +39,8 @@ async fn choose_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
 fn main() {
 	let app = tauri::Builder::default()
 		.plugin(tauri_plugin_dialog::init())
+		.plugin(tauri_plugin_process::init())
+		.plugin(tauri_plugin_updater::Builder::new().build())
 		.invoke_handler(tauri::generate_handler![connection, choose_folder, app_version, open_latest_release, open_agni_login])
 		.setup(|app| {
 			let resource = app.path().resource_dir()?.join("resources");

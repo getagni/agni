@@ -21,11 +21,23 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost http://127.0.0.1:* https://api.github.com; frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'self'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI1MzNDNERFQUEzNTMyNzEKUldSeE1qV3Ezc1F6dFhQQ2pBeVR2SmFRNysvTjVFbHlGUDg3R3hnaDZYNkZFRlZwYUlCOXM4UDkK",
+      "endpoints": [
+        "https://github.com/annanay25/vscode/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [
       "app"
     ],
+    "createUpdaterArtifacts": true,
     "resources": {
       "resources/": "resources/"
     },

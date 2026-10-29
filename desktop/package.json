@@ -12,15 +12,17 @@
     "prepare:px0": "node scripts/prepare-px0.mjs"
   },
   "dependencies": {
+    "@core-agent/harness": "0.1.0",
     "@tauri-apps/api": "^2.0.0",
-    "marked": "^16.0.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "dompurify": "^3.2.0",
-    "@core-agent/harness": "0.1.0"
+    "marked": "^16.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
-    "esbuild": "0.28.1",
-    "@vscode/ripgrep": "1.17.1"
+    "@vscode/ripgrep": "1.17.1",
+    "esbuild": "0.28.1"
   },
   "license": "MIT"
 }
