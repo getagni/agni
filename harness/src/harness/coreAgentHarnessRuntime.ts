@@ -6,6 +6,7 @@ import { CancellationToken, generateUuid, localize, Logger, AgentProgress, ChatM
 import {
 	CORE_AGENT_COMPACTION_CONFIG_KEY,
 	CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS,
+	CORE_AGENT_COMPACTION_TARGET_TOKENS,
 	CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS,
 	CORE_AGENT_MISSION_CONTROLLER_CONFIG_KEY,
 	CORE_AGENT_PARALLEL_SCHEDULER_CONFIG_KEY,
@@ -149,6 +150,8 @@ export class CoreAgentHarnessRuntime {
 		let forceAskNext = false;
 		let windowTurn = 0;
 		let pendingAskKind: 'stall' | 'window' | undefined;
+		let lastCompactionCheckIteration = Number.NEGATIVE_INFINITY;
+		let approximateContextTokens = 0;
 
 		if (debug) {
 			this.host.log.info(`[CoreAgent][harness] start mode=${mode} tools=${summarizeOpenAiToolDefinitionsForLog(openAiTools)} maxIterations=${maxIterations ?? 'unbounded'} turnWindow=${turnWindow}`);
@@ -181,16 +184,18 @@ export class CoreAgentHarnessRuntime {
 					forceAskNext = false;
 				}
 
-				if (compactionEnabled) {
+				if (compactionEnabled && iteration - lastCompactionCheckIteration >= 4) {
+					lastCompactionCheckIteration = iteration;
 					const compacted = await compactCoreAgentMessages(
 						messages,
 						mission,
 						async text => this._countTokens(modelId, text, token),
-						options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS,
+						Math.min(options.inputWindowTokens ?? CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS, CORE_AGENT_COMPACTION_TARGET_TOKENS),
 						async olderMessages => {
+							progress([{ kind: 'status', activity: 'Summarizing earlier conversation to keep the next request fast…' }]);
 							const request: AgentMessage[] = [
 								{ role: ChatMessageRole.System, content: [{ type: 'text', value: 'You summarize prior conversation context for an agent that must continue the same task. Preserve concrete decisions, constraints, user intent, completed work, important findings, file paths, and unresolved questions. Keep the summary concise but useful. Do not claim omitted details are retrievable.' }] },
-								{ role: ChatMessageRole.User, content: [{ type: 'text', value: `Summarize this earlier conversation context for continuation:\n\n${olderMessages.map(message => JSON.stringify(message)).join('\n')}` }] },
+								{ role: ChatMessageRole.User, content: [{ type: 'text', value: `Summarize this earlier conversation context for continuation:\n\n${olderMessages.map(message => `${message.role}: ${message.content.map(part => part.type === 'text' ? part.value : part.type === 'tool_result' ? part.value.map(value => value.type === 'text' ? value.value : '').join('') : part.type === 'tool_use' ? `${part.name}(${JSON.stringify(part.parameters)})` : '[image attachment omitted]').join('\n')}`).join('\n\n')}` }] },
 							];
 							const response = await this.host.sendChatRequest(modelId, request, {}, token);
 							let summary = '';
@@ -206,6 +211,11 @@ export class CoreAgentHarnessRuntime {
 						messages.length = 0;
 						messages.push(...compacted.messages);
 					}
+					progress([{ kind: 'status', activity: undefined }]);
+					approximateContextTokens = compacted.estimatedTokens;
+				}
+				if (!compactionEnabled && iteration === 0) {
+					approximateContextTokens = estimateCoreAgentTokens(messages.map(message => JSON.stringify(message)).join('\n'));
 				}
 
 				const checkpoint = mission.consumePendingCheckpoint();
@@ -225,7 +235,7 @@ export class CoreAgentHarnessRuntime {
 					this.host.log.info(`[CoreAgent][harness] iteration ${iteration + 1} request messages (tail):\n${summarizeOpenAiMessagesForLog(openAiMessages)}`);
 				}
 
-				collector.setApproximateContextTokens(estimateCoreAgentTokens(messages.map(message => JSON.stringify(message)).join('\n')));
+				collector.setApproximateContextTokens(approximateContextTokens);
 
 				let responseText = '';
 				const toolUses: ToolCallPart[] = [];

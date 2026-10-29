@@ -151,7 +151,8 @@ function images(value: unknown): AgentImage[] {
 }
 function receive(task: SavedTask, event: NativeAgentEvent): void {
 	if (event.type === 'thinking') { return; }
-	if (event.type === 'questions') { task.messages.push({ id: event.id, role: 'questions', questions: event.questions, text: '' }); }
+	if (event.type === 'status') { task.activity = event.activity; }
+	else if (event.type === 'questions') { task.messages.push({ id: event.id, role: 'questions', questions: event.questions, text: '' }); }
 	else if (event.type === 'tool-start') { task.messages.push({ id: event.id, role: 'tool', name: event.name, parameters: event.parameters, text: '', status: 'running' }); }
 	else if (event.type === 'tool-end') { const item = task.messages.find(message => message.id === event.id); if (item) { item.text = event.output; item.status = event.error ? 'error' : 'done'; } }
 	else {
@@ -179,7 +180,7 @@ async function run(task: SavedTask, prompt: string, attachedImages: AgentImage[]
 		}
 	}
 	catch (error) { if (task.status !== 'stopped') { task.status = 'error'; } task.messages.push({ id: randomUUID(), role: 'notice', text: error instanceof Error ? error.message : String(error) }); }
-	finally { task.history = session.history; task.updatedAt = Date.now(); for (const message of task.messages) { if (message.status === 'running') { message.status = 'error'; message.text ||= 'Interrupted'; } } await save(); broadcast(); }
+	finally { task.history = session.history; task.activity = undefined; task.updatedAt = Date.now(); for (const message of task.messages) { if (message.status === 'running') { message.status = 'error'; message.text ||= 'Interrupted'; } } await save(); broadcast(); }
 }
 function codeChallenge(verifier: string): string { return createHash('sha256').update(verifier).digest('base64url'); }
 const server = createServer(async (request, response) => {

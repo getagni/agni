@@ -112,7 +112,7 @@ export interface AgentMessage { readonly name?: string; readonly role: ChatMessa
 export interface AgentRequest { sessionResource: Resource; requestId: string; message: string; images?: AgentImage[]; workingDirectory?: Resource }
 export interface AgentResult { errorDetails?: { message: string }; metadata?: Record<string, unknown> }
 export interface HistoryEntry { request: AgentRequest }
-export type AgentProgress = { kind: 'markdownContent'; content: { value: string } } | { kind: 'thinking'; value: string; id: string };
+export type AgentProgress = { kind: 'markdownContent'; content: { value: string } } | { kind: 'thinking'; value: string; id: string } | { kind: 'status'; activity?: string };
 export interface ModelResponse { stream: AsyncIterable<ResponsePart>; result: Promise<void> }
 export interface ToolDefinition {
 	id: string; source: { type: 'internal'; label: string }; toolReferenceName: string; displayName: string; modelDescription: string; inputSchema: JsonSchema;

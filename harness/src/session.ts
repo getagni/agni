@@ -21,6 +21,7 @@ import type { AgentQuestion } from './questions.js';
 export type NativeAgentEvent =
 	| { type: 'questions'; id: string; questions: AgentQuestion[] }
 	| { type: 'text' | 'thinking' | 'notice'; text: string }
+	| { type: 'status'; activity?: string }
 	| { type: 'tool-start'; id: string; name: string; parameters: object }
 	| { type: 'tool-end'; id: string; name: string; output: string; error: boolean };
 
@@ -155,6 +156,7 @@ export class NativeAgentSession {
 		try {
 			return await harness.run({ sessionResource: Resource.from({ scheme: 'core-agent', path: `/${this.id}` }), requestId: randomUUID(), message: effectivePrompt, workingDirectory: folder.uri }, parts => {
 				for (const part of parts) {
+					if (part.kind === 'status') { emit({ type: 'status', activity: part.activity }); }
 					if (part.kind === 'markdownContent') {
 						const streamed = responseParts.filter(item => item.type === 'text').map(item => item.value).join('');
 						if (!streamed.startsWith(part.content.value)) { emit({ type: 'notice', text: part.content.value }); }

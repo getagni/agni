@@ -46,6 +46,7 @@ export interface ICoreAgentCompactionResult {
 	readonly compacted: boolean;
 	readonly messages: AgentMessage[];
 	readonly restoredMissionCard: boolean;
+	readonly estimatedTokens: number;
 }
 
 export type CoreAgentConversationSummarizer = (messages: AgentMessage[]) => Promise<string>;
@@ -60,7 +61,7 @@ export async function compactCoreAgentMessages(
 	const serialized = messages.map(messageToPlain).join('\n');
 	const tokens = await countTokens(serialized);
 	if (tokens < threshold * 0.9) {
-		return { compacted: false, messages, restoredMissionCard: false };
+		return { compacted: false, messages, restoredMissionCard: false, estimatedTokens: tokens };
 	}
 	const systemMessages = messages.filter(message => message.role === ChatMessageRole.System);
 	const conversation = messages.filter(message => message.role !== ChatMessageRole.System);
@@ -68,7 +69,7 @@ export async function compactCoreAgentMessages(
 	const recent = conversation.slice(-8);
 	const older = conversation.slice(0, -recent.length);
 	if (!older.length) {
-		return { compacted: false, messages, restoredMissionCard: false };
+		return { compacted: false, messages, restoredMissionCard: false, estimatedTokens: tokens };
 	}
 	let summary: string;
 	try {
@@ -76,7 +77,7 @@ export async function compactCoreAgentMessages(
 	} catch {
 		// Keep the original transcript if model-based summarization fails. Retrying on a later
 		// iteration is preferable to silently losing context or resending a fake compacted prompt.
-		return { compacted: false, messages, restoredMissionCard: false };
+		return { compacted: false, messages, restoredMissionCard: false, estimatedTokens: tokens };
 	}
 	const summaryMessage: AgentMessage = {
 		role: ChatMessageRole.User,
@@ -88,7 +89,7 @@ export async function compactCoreAgentMessages(
 		content: [{ type: 'text', value: `Restored mission state after compaction:\n${mission.snapshotCard()}` }],
 	};
 	const compacted = [...systemMessages, summaryMessage, missionCard, ...recent];
-	return { compacted: true, messages: compacted, restoredMissionCard: true };
+	return { compacted: true, messages: compacted, restoredMissionCard: true, estimatedTokens: estimateCoreAgentTokens(compacted.map(messageToPlain).join('\n')) };
 }
 
 function summarizeMessagesLocally(messages: AgentMessage[]): string {

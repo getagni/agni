@@ -51,6 +51,8 @@ export const CORE_AGENT_TURN_WINDOW = 500;
 export const CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES = 3;
 export const CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS = 8;
 export const CORE_AGENT_DEFAULT_INPUT_WINDOW_TOKENS = 200_000;
+/** Compact long transcripts well before they approach the provider's full context limit. */
+export const CORE_AGENT_COMPACTION_TARGET_TOKENS = 32_000;
 export const CORE_AGENT_STALL_NO_PROGRESS_LIMIT = 3;
 export const CORE_AGENT_STALL_THRASH_LIMIT = 12;
 export const CORE_AGENT_READ_FILE_SMALL_MAX_LINES = 250;
