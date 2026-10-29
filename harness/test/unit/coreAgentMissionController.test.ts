@@ -388,7 +388,7 @@ suite('CoreAgent context manager', () => {
 		const mission = new CoreAgentMissionController({ objective: 'fix tabs', mode: CoreAgentHarnessMode.Agent });
 		const messages = [
 			{ role: ChatMessageRole.System, content: [{ type: 'text' as const, value: 'sys' }] },
-			...Array.from({ length: 6 }, (_, i) => ({
+			...Array.from({ length: 12 }, (_, i) => ({
 				role: ChatMessageRole.User,
 				content: [{ type: 'tool_result' as const, toolCallId: `c${i}`, value: [{ type: 'text' as const, value: 'x'.repeat(200) }] }],
 			})),
