@@ -31,7 +31,7 @@ const catalog = [
 ];
 const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID]);
 
-export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false, shellSafetyCheck = checkShellCommandSafety, isShellCommandApproved: (command: string) => boolean = () => false, requestShellApproval: (command: string, detail: string) => void = () => {}): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
+export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false, shellSafetyCheck = checkShellCommandSafety, isShellCommandApproved: (command: string) => boolean = () => false, requestShellApproval: (command: string, detail: string) => void = () => {}, taskContext = ''): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
 	const tools = catalog.filter(item => (webSearchEnabled || (item.id !== CORE_AGENT_WEB_SEARCH_TOOL_ID && item.id !== CORE_AGENT_WEB_FETCH_TOOL_ID)) && (!readOnly || readIds.has(item.id)));
 	const allowed = new Set(tools.map(item => item.id));
 	async function filePath(value: unknown): Promise<string> {
@@ -112,7 +112,7 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 						const recordDecision = invocation.context?.recordModelDecision;
 						let safety: Awaited<ReturnType<typeof checkShellCommandSafety>>;
 						try {
-							safety = await shellSafetyCheck(p.command, cwd, token);
+							safety = await shellSafetyCheck(p.command, cwd, token, undefined, undefined, taskContext);
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: JSON.stringify({ safe: safety.safe, detail: safety.detail }), responseId: safety.responseId, responseModel: safety.responseModel, usage: safety.usage });
 						} catch (error) {
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: '', error: error instanceof Error ? error.message : String(error) });

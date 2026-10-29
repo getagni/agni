@@ -76,8 +76,8 @@ export class NativeAgentSession {
 			command => { if (!this.approvedShellCommands.has(command)) { return false; } this.approvedShellCommands.delete(command); return true; },
 			(command, detail) => {
 				this.pendingShellApproval = command;
-				emit({ type: 'questions', id: randomUUID(), questions: [{ question: `Jev flagged this shell command as unsafe or uncertain. ${detail}\n\n${command}`, choices: [{ label: 'Run this exact command once' }, { label: 'Do not run it' }], multiSelect: false, allowFreeformInput: false }] });
-			});
+				emit({ type: 'questions', id: randomUUID(), questions: [{ question: `${detail}\n\nCommand:\n${command}`, choices: [{ label: 'Run this exact command once' }, { label: 'Do not run it' }], multiSelect: false, allowFreeformInput: false }] });
+			}, prompt);
 		let currentMessages: AgentMessage[] | undefined;
 		let responseParts: ResponsePart[] = [];
 		let lastRequestLength = 0;

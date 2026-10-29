@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,9 @@ async function fixture(t, handler) {
 		try { await handler(req.url, parsed, res); }
 		catch (error) { res.writeHead(500); res.end(String(error)); }
 	});
-	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+	const listening = once(server, 'listening');
+	server.listen(0, '127.0.0.1');
+	await listening;
 	t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
 	const url = `http://127.0.0.1:${server.address().port}`;
 	return { cwd, requests, url };

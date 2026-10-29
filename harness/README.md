@@ -30,8 +30,13 @@ Each Jev decision is exported as a child generation in the same Agent Observabil
 conversation, with provider/model, the safety classification, and token usage when
 OpenRouter returns it. Generation content follows the configured Agento11y capture
 mode.
-Jev receives the command and working directory and classifies it as `safe` or
-`unsafe`; Agni executes only a `safe` result with at least 0.85 probability.
+Jev receives the command, working directory/workspace root, and up to 2,000
+characters of the current task request as context. It classifies the command as
+`safe` or `unsafe`; Agni executes only a `safe` result with at least 0.85
+probability. Task context helps explain the command's purpose but does not
+override its actual effects. Jev also selects a typed risk category, which is
+shown as the reason in any shell approval question; Jev does not generate free
+text explanations.
 Uncertain decisions and Jev/API failures block execution. This decision gate is
 an additional safeguard, not a substitute for command isolation or review.
 
