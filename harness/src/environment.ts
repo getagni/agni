@@ -10,6 +10,8 @@ export const CUSTOM_LLM_DEBUG_ENV = 'CUSTOM_LLM_DEBUG';
 
 /** Default model id when the endpoint does not require a specific deployment name. */
 export const CORE_AGENT_DEFAULT_MODEL_ID = 'z-ai/glm-5.3';
+/** OpenRouter vision model used to turn attached images into text before the chat model sees the turn. */
+export const CORE_AGENT_IMAGE_MODEL_ID = 'qwen/qwen3-vl-8b-instruct';
 
 const OPENROUTER_ROUTING_SUFFIX_PATTERN = /:(floor|nitro|free)$/i;
 

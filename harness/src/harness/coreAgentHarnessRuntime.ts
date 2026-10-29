@@ -92,7 +92,7 @@ export class CoreAgentHarnessRuntime {
 		};
 
 		const userText = request.message?.trim() ?? '';
-		if (!userText) {
+		if (!userText && !request.images?.length) {
 			progress([{ kind: 'markdownContent', content: { value: localize('coreAgent.emptyPrompt', 'Please enter a message.') } }]);
 			return finish(CoreAgentHarnessStopReason.EmptyPrompt);
 		}
@@ -135,7 +135,10 @@ export class CoreAgentHarnessRuntime {
 			...historyMessages,
 			{
 				role: ChatMessageRole.User,
-				content: [{ type: 'text', value: userText }],
+				content: [
+					...(userText ? [{ type: 'text' as const, value: userText }] : []),
+					...(request.images ?? []).map(image => ({ type: 'image' as const, ...image })),
+				],
 			},
 		];
 

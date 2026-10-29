@@ -100,13 +100,16 @@ export interface JsonSchema {
 // Preserve numeric roles so existing saved desktop conversations still load.
 export enum ChatMessageRole { System, User, Assistant }
 export interface TextPart { type: 'text'; value: string }
+/** Image data attached to a user message. The data field is base64 encoded without a data URL prefix. */
+export interface ImagePart { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string }
 export interface ToolCallPart { type: 'tool_use'; name: string; toolCallId: string; parameters: Record<string, unknown> }
 export interface ToolResultPart { type: 'tool_result'; toolCallId: string; value: TextPart[]; isError?: boolean }
 export interface ThinkingPart { type: 'thinking'; value: string | string[] }
 export type ResponsePart = TextPart | ToolCallPart | ThinkingPart;
-export type MessagePart = ResponsePart | ToolResultPart;
+export type MessagePart = ResponsePart | ToolResultPart | ImagePart;
+export interface AgentImage { mimeType: ImagePart['mimeType']; data: string }
 export interface AgentMessage { readonly name?: string; readonly role: ChatMessageRole; readonly content: MessagePart[] }
-export interface AgentRequest { sessionResource: Resource; requestId: string; message: string; workingDirectory?: Resource }
+export interface AgentRequest { sessionResource: Resource; requestId: string; message: string; images?: AgentImage[]; workingDirectory?: Resource }
 export interface AgentResult { errorDetails?: { message: string }; metadata?: Record<string, unknown> }
 export interface HistoryEntry { request: AgentRequest }
 export type AgentProgress = { kind: 'markdownContent'; content: { value: string } } | { kind: 'thinking'; value: string; id: string };

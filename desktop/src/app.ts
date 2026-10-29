@@ -16,6 +16,8 @@ let previousReview = '';
 let previousMessages = '';
 let previousQuestion = '';
 let submitting = false;
+type UploadedImage = { mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string };
+let attachedImages: UploadedImage[] = [];
 const drafts = new Map<string, string>();
 // Messages we've shown optimistically but the server hasn't confirmed yet. Keyed by task id so a stale
 // event-stream update (e.g. the empty task broadcast from /tasks) can't wipe the user's message before the
@@ -219,6 +221,12 @@ function appendTimelineRange(container: HTMLElement, task: Task, items: Message[
 			const node = document.createElement('div'); node.className = `message ${message.role}`;
 			if (message.role === 'assistant') { node.innerHTML = DOMPurify.sanitize(marked.parse(message.text, { async: false }), { FORBID_TAGS: ['img', 'iframe', 'form', 'input', 'style'] }); }
 			else { node.textContent = message.text; }
+			if (message.role === 'user' && message.images?.length) {
+				for (const image of message.images) {
+					if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mimeType)) { continue; }
+					const preview = document.createElement('img'); preview.alt = 'Attached image'; preview.src = `data:${image.mimeType};base64,${image.data}`; preview.className = 'message-image'; node.append(preview);
+				}
+			}
 			container.append(node);
 		}
 	}
@@ -398,6 +406,30 @@ element('toggle-review').onclick = () => { element('review').hidden = !element('
 element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
 element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
 element('add-context-window').onclick = () => addContextWindowRow();
+const imageInput = element<HTMLInputElement>('image-input');
+function renderImagePreview(): void {
+	const preview = element('image-preview'); preview.replaceChildren(); preview.hidden = attachedImages.length === 0;
+	for (const [index, image] of attachedImages.entries()) {
+		const wrapper = document.createElement('div'); wrapper.className = 'image-preview-item';
+		const thumb = document.createElement('img'); thumb.alt = 'Image to attach'; thumb.src = `data:${image.mimeType};base64,${image.data}`;
+		const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove image'); remove.onclick = () => { attachedImages.splice(index, 1); renderImagePreview(); };
+		wrapper.append(thumb, remove); preview.append(wrapper);
+	}
+}
+element('attach-image').onclick = () => imageInput.click();
+imageInput.onchange = async () => {
+	try {
+		for (const file of [...(imageInput.files ?? [])]) {
+			if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) { throw new Error('Use PNG, JPEG, WebP, or GIF images.'); }
+			if (file.size === 0 || file.size > 8 * 1024 * 1024) { throw new Error('Each image must be 8 MB or smaller.'); }
+			if (attachedImages.length >= 4) { throw new Error('Attach up to 4 images per message.'); }
+			const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] || ''); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
+			attachedImages.push({ mimeType: file.type as UploadedImage['mimeType'], data: base64 });
+		}
+		renderImagePreview(); element('error').textContent = '';
+	} catch (cause) { error(cause); }
+	finally { imageInput.value = ''; }
+};
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
 function renderAgniAccount(): void {
 	element('account-status').textContent = agniLoginPending ? 'Waiting for authorization in your browser…' : agniAccount?.email || (agniAccount ? 'Signed in to Agni' : 'Not signed in');
@@ -432,19 +464,19 @@ async function beginAgniLogin(): Promise<void> {
 element('settings-form').onsubmit = async event => { event.preventDefault(); const submit = element<HTMLButtonElement>('settings-save'); submit.disabled = true; element('settings-error').textContent = ''; element('web-search-status').textContent = element<HTMLInputElement>('web-search-enabled').checked ? 'Checking Firecrawl search…' : 'Web search is off.'; try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value, contextWindowOverrides: JSON.stringify(readContextWindowOverrides()), webSearchEnabled: element<HTMLInputElement>('web-search-enabled').checked, firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value, firecrawlKey: element<HTMLInputElement>('firecrawl-key').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('firecrawl-key').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('web-search-status').textContent = 'Connection failed.'; element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); } finally { submit.disabled = false; } };
 element('composer').onsubmit = async event => {
 	event.preventDefault(); if (submitting) { return; } submitting = true;
-	const value = prompt.value.trim();
+	const value = prompt.value.trim(); const images = attachedImages.slice();
 	try {
 		if (current()?.status === 'running') { await api(`/tasks/${selected}/cancel`, {}); return; }
-		if (!value) { return; }
+		if (!value && !images.length) { return; }
 		if (!selected) { await newTask(); if (!selected) { return; } }
 		// Show the user message instantly instead of waiting for the server's event-stream update.
 		const optimistic = current();
-		if (optimistic) { optimistic.messages.push({ id: crypto.randomUUID(), role: 'user', text: value }); optimistic.status = 'running'; optimistic.updatedAt = Date.now(); pendingUserMessages.set(selected, value); previousMessages = ''; render(); }
-		prompt.value = ''; drafts.delete(selected);
+		if (optimistic) { optimistic.messages.push({ id: crypto.randomUUID(), role: 'user', text: value, images }); optimistic.status = 'running'; optimistic.updatedAt = Date.now(); if (value) { pendingUserMessages.set(selected, value); } previousMessages = ''; render(); }
+		prompt.value = ''; attachedImages = []; renderImagePreview(); drafts.delete(selected);
 		try {
-			element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() });
+			element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, images, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() });
 		} catch (cause) { pendingUserMessages.delete(selected); throw cause; }
-	} catch (cause) { prompt.value ||= value; error(cause); } finally { submitting = false; }
+	} catch (cause) { prompt.value ||= value; attachedImages = images; renderImagePreview(); error(cause); } finally { submitting = false; }
 };
 prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
 document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key === 'n') { event.preventDefault(); void newTask(); } });

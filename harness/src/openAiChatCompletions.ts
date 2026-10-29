@@ -23,7 +23,7 @@ export type { OpenAiToolCall, OpenAiToolCallDelta } from './coreAgentToolCallPar
 
 export interface OpenAiChatMessage {
 	role: 'system' | 'user' | 'assistant' | 'tool';
-	content?: string | null;
+	content?: string | null | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
 	tool_calls?: OpenAiToolCall[];
 	tool_call_id?: string;
 	name?: string;
@@ -69,12 +69,15 @@ export function toOpenAiMessages(messages: AgentMessage[]): OpenAiChatMessage[] 
 	const result: OpenAiChatMessage[] = [];
 	for (const message of messages) {
 		const textParts: string[] = [];
+		const imageParts: Extract<AgentMessage['content'][number], { type: 'image' }>[] = [];
 		const toolUseParts: ToolCallPart[] = [];
 		const toolResultParts: ToolResultPart[] = [];
 
 		for (const part of message.content) {
 			if (part.type === 'text') {
 				textParts.push(part.value);
+			} else if (part.type === 'image') {
+				imageParts.push(part);
 			} else if (part.type === 'tool_use') {
 				toolUseParts.push(part);
 			} else if (part.type === 'tool_result') {
@@ -117,7 +120,10 @@ export function toOpenAiMessages(messages: AgentMessage[]): OpenAiChatMessage[] 
 
 		result.push({
 			role,
-			content: textParts.join(''),
+			content: imageParts.length ? [
+				...(textParts.length ? [{ type: 'text' as const, text: textParts.join('') }] : []),
+				...imageParts.map(part => ({ type: 'image_url' as const, image_url: { url: `data:${part.mimeType};base64,${part.data}` } })),
+			] : textParts.join(''),
 		});
 	}
 	return result;

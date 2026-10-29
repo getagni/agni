@@ -29,13 +29,13 @@ export function summarizeOpenAiMessagesForLog(messages: readonly OpenAiChatMessa
 	const tail = messages.slice(-tailCount);
 	return tail.map(message => {
 		if (message.role === 'tool') {
-			return `{role:tool id:${message.tool_call_id} content:${JSON.stringify(truncateForCoreAgentLog(message.content ?? ''))}}`;
+			return `{role:tool id:${message.tool_call_id} content:${JSON.stringify(truncateForCoreAgentLog(typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '')))}}`;
 		}
 		if (message.role === 'assistant' && message.tool_calls?.length) {
 			const calls = message.tool_calls.map(call => `${call.function.name}(${truncateForCoreAgentLog(call.function.arguments)})`).join(', ');
 			return `{role:assistant tool_calls:[${calls}]}`;
 		}
-		return `{role:${message.role} content:${JSON.stringify(truncateForCoreAgentLog(message.content ?? ''))}}`;
+		return `{role:${message.role} content:${JSON.stringify(truncateForCoreAgentLog(typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '')))}}`;
 	}).join('\n');
 }
 

@@ -1,5 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, CORE_AGENT_DEFAULT_MODEL_ID, CancellationToken, firecrawlSearch } from '@core-agent/harness';
+import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, type AgentImage, CORE_AGENT_DEFAULT_MODEL_ID, CancellationToken, firecrawlSearch } from '@core-agent/harness';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, realpath, stat } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
@@ -128,12 +128,27 @@ async function openWorkspace(path: string): Promise<void> {
 }
 let opening = Promise.resolve();
 function queueWorkspace(path: string): Promise<void> { opening = opening.catch(() => {}).then(() => openWorkspace(path)); return opening; }
-async function body(request: IncomingMessage): Promise<Record<string, string | boolean>> {
+async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
 	let data = '';
-	for await (const chunk of request) { data += String(chunk); if (data.length > 1024 * 1024) { throw new Error('Message is too large.'); } }
+	for await (const chunk of request) { data += String(chunk); if (data.length > 12 * 1024 * 1024) { throw new Error('Request is too large.'); } }
 	return JSON.parse(data || '{}');
 }
-function text(value: string | boolean | undefined): string { return typeof value === 'string' ? value : ''; }
+function text(value: unknown): string { return typeof value === 'string' ? value : ''; }
+const imageMimeTypes = new Set<AgentImage['mimeType']>(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+function images(value: unknown): AgentImage[] {
+	if (value === undefined) { return []; }
+	if (!Array.isArray(value) || value.length > 4) { throw new Error('Attach up to 4 images per message.'); }
+	let totalBytes = 0;
+	return value.map(item => {
+		if (!item || typeof item !== 'object') { throw new Error('Invalid image attachment.'); }
+		const image = item as { mimeType?: unknown; data?: unknown };
+		if (typeof image.mimeType !== 'string' || !imageMimeTypes.has(image.mimeType as AgentImage['mimeType']) || typeof image.data !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image.data)) { throw new Error('Use PNG, JPEG, WebP, or GIF images.'); }
+		const bytes = Buffer.from(image.data, 'base64').byteLength;
+		totalBytes += bytes;
+		if (bytes === 0 || bytes > 8 * 1024 * 1024 || totalBytes > 8 * 1024 * 1024) { throw new Error('Images must total 8 MB or less.'); }
+		return { mimeType: image.mimeType as AgentImage['mimeType'], data: image.data };
+	});
+}
 function receive(task: SavedTask, event: NativeAgentEvent): void {
 	if (event.type === 'thinking') { return; }
 	if (event.type === 'questions') { task.messages.push({ id: event.id, role: 'questions', questions: event.questions, text: '' }); }
@@ -147,12 +162,12 @@ function receive(task: SavedTask, event: NativeAgentEvent): void {
 	}
 	changed();
 }
-async function run(task: SavedTask, prompt: string): Promise<void> {
+async function run(task: SavedTask, prompt: string, attachedImages: AgentImage[]): Promise<void> {
 	if (closing || task.status !== 'running') { return; }
 	let session = sessions.get(task.id);
 	if (!session) { session = new NativeAgentSession(task.id, task.cwd, task.history); sessions.set(task.id, session); }
 	try {
-		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready', false, contextWindowOverrides[task.model]);
+		const result = await session.run(prompt, task.model, task.readOnly, event => receive(task, event), webSearchEnabled && webSearchStatus === 'ready', false, contextWindowOverrides[task.model], attachedImages);
 		if (agniSession) {
 			const approximateTokens = result.structuredOutcome?.approximateContextTokens ?? 0;
 			void fetch('https://asia-south1-agni-web-app.cloudfunctions.net/agniOAuth/oauth/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionToken: agniSession.sessionToken, approximateTokens }) }).catch(error => console.warn('Could not update Agni account usage:', error));
@@ -268,7 +283,7 @@ const server = createServer(async (request, response) => {
 			if (!task || !match) { response.writeHead(404).end(); return; }
 			if (match[2] === 'cancel') { sessions.get(task.id)?.cancel(); if (task.status === 'running') { task.status = 'stopped'; } broadcast(); }
 			else {
-				const prompt = text(input.prompt).trim(); if (!prompt) { throw new Error('Write a message first.'); }
+				const prompt = text(input.prompt).trim(); const attachedImages = images(input.images); if (!prompt && !attachedImages.length) { throw new Error('Write a message or attach an image first.'); }
 				const questionId = text(input.questionId);
 				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
 				if (task.status === 'running') {
@@ -286,13 +301,13 @@ const server = createServer(async (request, response) => {
 				task.model = text(input.model).trim() || task.model || model; task.readOnly = input.readOnly === true;
 				const firstMessage = !task.messages.length;
 				for (const message of task.messages) { if (message.role === 'questions') { message.answered = true; } }
-				if (firstMessage) { task.title = prompt.replace(/\s+/g, ' ').slice(0, 70); }
-				task.messages.push({ id: randomUUID(), role: 'user', text: prompt }); task.status = 'running'; task.updatedAt = Date.now();
+				if (firstMessage) { task.title = (prompt || 'Image attachment').replace(/\s+/g, ' ').slice(0, 70); }
+				task.messages.push({ id: randomUUID(), role: 'user', text: prompt, images: attachedImages }); task.status = 'running'; task.updatedAt = Date.now();
 				if (firstMessage) {
-					const titleRun = requestTaskTitle(prompt).then(async title => { if (title) { task.title = title; await save(); broadcast(); } }).catch(error => console.error('Could not generate task title:', error));
+					const titleRun = requestTaskTitle(prompt || 'Describe the attached image').then(async title => { if (title) { task.title = title; await save(); broadcast(); } }).catch(error => console.error('Could not generate task title:', error));
 					runs.add(titleRun); void titleRun.finally(() => runs.delete(titleRun));
 				}
-				broadcast(); void save().catch(error => console.error('Could not save session:', error)); const running = run(task, prompt).catch(error => console.error(error)); taskRuns.set(task.id, running); runs.add(running); void running.finally(() => { runs.delete(running); if (taskRuns.get(task.id) === running) { taskRuns.delete(task.id); } });
+				broadcast(); void save().catch(error => console.error('Could not save session:', error)); const running = run(task, prompt, attachedImages).catch(error => console.error(error)); taskRuns.set(task.id, running); runs.add(running); void running.finally(() => { runs.delete(running); if (taskRuns.get(task.id) === running) { taskRuns.delete(task.id); } });
 			}
 		}
 		response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(result));

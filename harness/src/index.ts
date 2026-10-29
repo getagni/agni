@@ -8,7 +8,7 @@ export { NativeAgentSession, shutdownNativeObservability } from './session.js';
 export type { NativeAgentEvent } from './session.js';
 export type { AgentQuestion } from './questions.js';
 export * from './contracts.js';
-export { CORE_AGENT_DEFAULT_MODEL_ID, resolveCoreAgentApiModelId } from './environment.js';
+export { CORE_AGENT_DEFAULT_MODEL_ID, CORE_AGENT_IMAGE_MODEL_ID, resolveCoreAgentApiModelId } from './environment.js';
 export { buildChatTitleMessages, CORE_AGENT_TITLE_MODEL_ID, normalizeChatTitle } from './coreAgentChatTitle.js';
 export { authorizationHeader, buildChatCompletionsRequestBody, extractTextFromChatCompletionJson } from './openAiChatCompletions.js';
 export { resolveCoreAgentProviderProfile } from './coreAgentProviderProfiles.js';

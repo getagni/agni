@@ -107,6 +107,9 @@ function messageToPlain(message: AgentMessage): string {
 		if (part.type === 'tool_result') {
 			return part.value.map(value => value.type === 'text' ? value.value : '').join('\n');
 		}
+		if (part.type === 'image') {
+			return '[Image attachment omitted from text summary; use the original image when available.]';
+		}
 		return '';
 	}).join('\n');
 }
