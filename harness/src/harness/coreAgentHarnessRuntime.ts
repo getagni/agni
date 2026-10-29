@@ -625,7 +625,10 @@ export class CoreAgentHarnessRuntime {
 				}
 			}
 		} finally {
-			await obs?.flush();
+			// A final answer should not remain marked as running while telemetry exporters
+			// flush over the network. Shutdown still performs a full flush; here we let
+			// the per-turn export finish in the background and log any failure.
+			if (obs) { void obs.flush().catch(error => this.host.log.warn('[CoreAgent][agento11y] turn flush failed', error)); }
 		}
 	}
 

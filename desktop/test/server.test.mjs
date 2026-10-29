@@ -264,6 +264,42 @@ test('finish_reason clears the running state even when the provider keeps its st
 	await app.stop();
 });
 
+test('a completed chat does not wait for Grafana exporters to flush', { timeout: 15000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-telemetry-flush-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const heldResponses = [];
+	let holdExports = true;
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; }
+		if (req.url === '/chat') {
+			res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'Hey! What’s up?' } }] }));
+			return;
+		}
+		if (holdExports) { heldResponses.push(res); }
+		else { res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const endpoint = `http://127.0.0.1:${model.address().port}/chat`;
+	const app = await launch(dir, endpoint);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	try {
+		await app.api(`/tasks/${task.id}/send`, { prompt: 'yo whats up', readOnly: true });
+		await waitFor(() => heldResponses.length > 0);
+		const completed = await waitFor(async () => {
+			const item = (await app.api('/state')).tasks[0];
+			return item.status === 'idle' && item;
+		});
+		assert.match(completed.messages.at(-1).text, /Hey! What’s up/);
+	} finally {
+		holdExports = false;
+		for (const response of heldResponses) { response.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
+		await app.stop();
+	}
+});
+
 test('questions and compact GPT-4o titles survive restart and answers continue the conversation', { timeout: 15000 }, async t => {
 	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-questions-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
