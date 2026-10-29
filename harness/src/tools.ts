@@ -113,6 +113,10 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 						let safety: Awaited<ReturnType<typeof checkShellCommandSafety>>;
 						try {
 							safety = await shellSafetyCheck(p.command, cwd, token, undefined, undefined, taskContext);
+							// Safety providers may resolve after their cancellation signal, especially
+							// when a fetcher ignores AbortSignal. Never surface a late approval prompt
+							// after the user has stopped the task.
+							if (token.isCancellationRequested) { throw new CancellationError(); }
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: JSON.stringify({ safe: safety.safe, detail: safety.detail }), responseId: safety.responseId, responseModel: safety.responseModel, usage: safety.usage });
 						} catch (error) {
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: '', error: error instanceof Error ? error.message : String(error) });

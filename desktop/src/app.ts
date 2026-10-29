@@ -26,6 +26,8 @@ const pendingUserMessages = new Map<string, string>();
 const expandedProjects = new Set<string>();
 let selectedModel = '';
 let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
+const themeKey = 'core-agent-theme';
+let lightTheme = localStorage.getItem(themeKey) === 'light';
 const native = '__TAURI_INTERNALS__' in window;
 let version = '';
 let updateCheckRunning = false;
@@ -253,6 +255,12 @@ function setSidebar(hidden: boolean): void {
 	element('show-sidebar').hidden = !hidden;
 	localStorage.setItem('core-agent-sidebar-hidden', String(hidden));
 }
+function applyTheme(light: boolean): void {
+	lightTheme = light;
+	document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+	if (light) { localStorage.setItem(themeKey, 'light'); } else { localStorage.removeItem(themeKey); }
+	const toggle = element<HTMLButtonElement>('theme-toggle'); if (toggle) { toggle.textContent = light ? '☾' : '☀'; toggle.title = light ? 'Switch to dark theme' : 'Switch to light theme'; toggle.setAttribute('aria-pressed', String(light)); }
+}
 async function selectProject(path: string, taskId = ''): Promise<void> {
 	try {
 		if (path !== state.workspace) { await api('/workspace', { path }); state = await api<DesktopState>('/state'); }
@@ -403,6 +411,8 @@ element('close-sidebar').onclick = () => setSidebar(true);
 element('show-sidebar').onclick = () => setSidebar(false);
 element<HTMLSelectElement>('model-select').onchange = () => { selectedModel = modelChoice(); };
 element('toggle-review').onclick = () => { element('review').hidden = !element('review').hidden; };
+applyTheme(lightTheme);
+element('theme-toggle').onclick = () => applyTheme(!lightTheme);
 element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
 element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
 element('add-context-window').onclick = () => addContextWindowRow();
