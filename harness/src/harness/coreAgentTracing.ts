@@ -11,7 +11,8 @@ let tracerProvider: TracerProvider | undefined;
 let meterProvider: MeterProvider | undefined;
 let tracer: Tracer | undefined;
 let phaseDuration: Histogram | undefined;
-const conversationSpans = new Map<string, Span>();
+const conversationIdleTimeoutMs = 30 * 60 * 1000;
+const conversationSpans = new Map<string, { span: Span; lastActivityAt: number }>();
 
 export function initializeCoreAgentTracing(
 	endpoint: string | undefined,
@@ -71,12 +72,25 @@ export function startCoreAgentSpan(name: string, attributes: Record<string, stri
 }
 
 export function getCoreAgentConversationSpan(conversationId: string): Span {
-	let span = conversationSpans.get(conversationId);
-	if (!span) {
-		span = startCoreAgentSpan('core_agent.conversation', { 'core_agent.surface': 'agents' });
-		conversationSpans.set(conversationId, span);
+	const now = performance.now();
+	let conversation = conversationSpans.get(conversationId);
+	if (conversation && now - conversation.lastActivityAt >= conversationIdleTimeoutMs) {
+		conversationSpans.delete(conversationId);
+		conversation = undefined;
 	}
-	return span;
+	if (conversation) {
+		conversation.lastActivityAt = now;
+	} else {
+		const span = startCoreAgentSpan('core_agent.conversation', { 'core_agent.surface': 'agents' });
+		conversation = { span, lastActivityAt: now };
+		conversationSpans.set(conversationId, conversation);
+		// Export the trace root now. Keep its span context as the parent for later
+		// runs in this conversation, which lets Tempo show one growing trace while
+		// the desktop app remains open. A later turn after 30 minutes starts a new
+		// trace because the conversation context is evicted above.
+		span.end();
+	}
+	return conversation.span;
 }
 
 export function endCoreAgentSpan(span: Span): void {
@@ -84,7 +98,6 @@ export function endCoreAgentSpan(span: Span): void {
 }
 
 export async function shutdownCoreAgentTracing(): Promise<void> {
-	for (const span of conversationSpans.values()) { span.end(); }
 	conversationSpans.clear();
 	const currentTracerProvider = tracerProvider;
 	const currentMeterProvider = meterProvider;
