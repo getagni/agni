@@ -45,7 +45,7 @@ export function initializeCoreAgentTracing(
 export async function withCoreAgentSpan<T>(
 	name: string,
 	attributes: Record<string, string | number | boolean>,
-	operation: () => Promise<T>,
+	operation: (span?: Span) => Promise<T>,
 	parent?: Span,
 ): Promise<T> {
 	if (!tracer) {
@@ -55,7 +55,7 @@ export async function withCoreAgentSpan<T>(
 	const parentContext = parent ? trace.setSpan(context.active(), parent) : context.active();
 	const span = tracer.startSpan(name, { attributes }, parentContext);
 	try {
-		return await operation();
+		return await operation(span);
 	} catch (error) {
 		span.recordException(error instanceof Error ? error : String(error));
 		span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });

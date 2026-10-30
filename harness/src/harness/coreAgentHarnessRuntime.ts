@@ -452,7 +452,7 @@ export class CoreAgentHarnessRuntime {
 					parameters: normalizeToolParameters(toolUse.parameters),
 				}));
 
-				const executed = await withCoreAgentSpan('core_agent.tool_batch', { 'core_agent.iteration': iteration + 1, 'core_agent.tool_count': scheduled.length }, () => executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
+				const executed = await withCoreAgentSpan('core_agent.tool_batch', { 'core_agent.iteration': iteration + 1, 'core_agent.tool_count': scheduled.length }, batchSpan => executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
 					if (!call.toolId) {
 						const errorText = localize('coreAgent.unknownTool', 'Unknown tool: {0}', call.name);
 						return { errorText, isError: true as const, resultText: errorText, mutating: false, path: undefined as string | undefined, durationMs: 0 };
@@ -496,7 +496,7 @@ export class CoreAgentHarnessRuntime {
 						const toolResult = await withCoreAgentSpan('core_agent.tool.execute', {
 							'core_agent.tool.name': call.name,
 							'core_agent.iteration': iteration + 1,
-						}, () => this.host.invokeTool(invocation, countTokens, callToken), runSpan);
+						}, () => this.host.invokeTool(invocation, countTokens, callToken), batchSpan ?? runSpan);
 						const textParts: ToolTextPart[] = toolResult.content
 							.filter((part: ToolResult['content'][number]): part is ToolTextPart => part.kind === 'text');
 						let resultText = stringifyToolResultContent(toolResult.content) || toolResult.toolResultMessage?.toString() || '(empty result)';
