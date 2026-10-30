@@ -77,6 +77,9 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 				streamLoop: while (true) {
 					const { done, value } = await reader.read();
 					pending += decoder.decode(value, { stream: !done });
+					// Some providers leave the SSE connection open and omit the final
+					// newline after [DONE]. The sentinel is complete on its own.
+					if (/^data:\s*\[DONE\]\r?$/.test(pending.trim())) { break streamLoop; }
 					const lines = pending.split('\n');
 					pending = done ? '' : lines.pop()!;
 					for (const line of lines) {

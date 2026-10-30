@@ -28,6 +28,28 @@ test('a terminal SSE chunk completes without waiting for the body cancellation h
 	}
 });
 
+test('a [DONE] sentinel without a trailing newline completes an open SSE stream', async () => {
+	const previousFetch = globalThis.fetch;
+	const previousUrl = process.env.CUSTOM_LLM_URL;
+	const previousToken = process.env.CUSTOM_LLM_TOKEN;
+	process.env.CUSTOM_LLM_URL = 'https://model.example/chat';
+	process.env.CUSTOM_LLM_TOKEN = 'test-token';
+	globalThis.fetch = async () => new Response(new ReadableStream<Uint8Array>({
+		start(controller) { controller.enqueue(new TextEncoder().encode('data: [DONE]')); },
+		cancel() { return new Promise<void>(() => {}); },
+	}), { headers: { 'content-type': 'text/event-stream' } });
+	try {
+		const response = await sendChatRequest('test-model', [] as AgentMessage[], {}, CancellationToken.None);
+		const parts = [];
+		for await (const part of response.stream) { parts.push(part); }
+		assert.deepEqual(parts, []);
+	} finally {
+		globalThis.fetch = previousFetch;
+		if (previousUrl === undefined) { delete process.env.CUSTOM_LLM_URL; } else { process.env.CUSTOM_LLM_URL = previousUrl; }
+		if (previousToken === undefined) { delete process.env.CUSTOM_LLM_TOKEN; } else { process.env.CUSTOM_LLM_TOKEN = previousToken; }
+	}
+});
+
 test('a transient model connection failure is retried before the response starts', async () => {
 	const previousFetch = globalThis.fetch;
 	const previousUrl = process.env.CUSTOM_LLM_URL;
