@@ -27,7 +27,7 @@ const expandedProjects = new Set<string>();
 let selectedModel = '';
 let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
 const themeKey = 'core-agent-theme';
-let lightTheme = localStorage.getItem(themeKey) === 'light';
+let lightTheme = localStorage.getItem(themeKey) !== 'dark';
 const native = '__TAURI_INTERNALS__' in window;
 let version = '';
 let updateCheckRunning = false;
@@ -258,7 +258,7 @@ function setSidebar(hidden: boolean): void {
 function applyTheme(light: boolean): void {
 	lightTheme = light;
 	document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
-	if (light) { localStorage.setItem(themeKey, 'light'); } else { localStorage.removeItem(themeKey); }
+	localStorage.setItem(themeKey, light ? 'light' : 'dark');
 	const toggle = element<HTMLButtonElement>('theme-toggle'); if (toggle) { toggle.textContent = light ? '☾' : '☀'; toggle.title = light ? 'Switch to dark theme' : 'Switch to light theme'; toggle.setAttribute('aria-pressed', String(light)); }
 }
 async function selectProject(path: string, taskId = ''): Promise<void> {
