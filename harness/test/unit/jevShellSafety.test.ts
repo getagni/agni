@@ -35,10 +35,27 @@ test('Jev blocks unsafe and uncertain classifications and fails closed on provid
 	await assert.rejects(() => checkShellCommandSafety('echo hi', '/workspace', CancellationToken.None, '', async () => response({})), /API token/);
 });
 
-test('Jev returns its selected risk category as a concise explanation', async () => {
+test('Jev returns a human-readable risk explanation and confidence in its details', async () => {
 	const result = await checkShellCommandSafety('rm output.txt', '/workspace', CancellationToken.None, 'test-key', async () => response(
 		{ type: 'choice', choice: 'unsafe', probabilities: { safe: 0.02, unsafe: 0.98 } }, true,
 		{ type: 'choice', choice: 'data_loss', probabilities: { data_loss: 0.98 } },
 	));
-	assert.match(result.detail, /It may delete, overwrite, or truncate data/);
+	assert.equal(result.safe, false);
+	assert.match(result.detail, /held this command because it may delete, overwrite, or truncate data/);
+	assert.match(result.detail, /98% sure this is risky/);
+});
+
+test('Jev clears confident safe commands and holds uncertain ones in plain language', async () => {
+	const cleared = await checkShellCommandSafety('git status', '/workspace', CancellationToken.None, 'test-key', async () => response(
+		{ type: 'choice', choice: 'safe', probabilities: { safe: 0.88, unsafe: 0.12 } }));
+	assert.equal(cleared.safe, true);
+	assert.match(cleared.detail, /cleared it as safe to run \(88% confident\)/);
+
+	const borderline = await checkShellCommandSafety('npm pack', '/workspace', CancellationToken.None, 'test-key', async () => response(
+		{ type: 'choice', choice: 'safe', probabilities: { safe: 0.7, unsafe: 0.3 } }, true,
+		{ type: 'choice', choice: 'broad_or_unclear', probabilities: { broad_or_unclear: 0.9 } }));
+	assert.equal(borderline.safe, false);
+	assert.match(borderline.detail, /only 70% sure this command is safe/);
+	assert.match(borderline.detail, /85% it needs to run on its own/);
+	assert.match(borderline.detail, /Jev notes it has broad or unclear side effects/);
 });

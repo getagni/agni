@@ -12,14 +12,20 @@ interface JevDecisionResponse {
 }
 
 const RISK_REASONS: Record<string, string> = {
-	data_loss: 'It may delete, overwrite, or truncate data.',
-	external_effect: 'It may affect a remote service or system.',
-	secret_exposure: 'It may access or expose credentials or other secrets.',
-	privilege_change: 'It may change permissions, ownership, or system state.',
-	out_of_scope: 'It may affect paths outside the workspace.',
-	broad_or_unclear: 'Its effects are broad or unclear.',
-	no_specific_risk: 'Jev did not identify a specific risk category.',
+	data_loss: 'may delete, overwrite, or truncate data',
+	external_effect: 'may affect a remote service, production system, database, or other external target',
+	secret_exposure: 'may access, transmit, or expose credentials or other secrets',
+	privilege_change: 'may change permissions, ownership, or operating-system state',
+	out_of_scope: 'may read or modify paths outside the stated workspace',
+	broad_or_unclear: 'has broad or unclear side effects',
 };
+
+/** Describe a Jev decision in plain language for shell approval prompts and decision records. */
+function describeJevDecision(safe: boolean, choice: string | undefined, risk: string, safePercent: number, unsafePercent: number): string {
+	if (safe) { return `Jev reviewed this command and cleared it as safe to run${safePercent >= 95 ? '' : ` (${safePercent}% confident)`}.`; }
+	if (choice === 'unsafe') { return `Jev held this command because it ${risk || 'may have effects Jev could not rule out as safe'}. Jev is ${unsafePercent}% sure this is risky.`; }
+	return `Jev was only ${safePercent}% sure this command is safe, short of the ${Math.round(SAFE_THRESHOLD * 100)}% it needs to run on its own, so it held it for your approval.${risk ? ` Jev notes it ${risk}.` : ''}`;
+}
 
 /** Ask Jev to classify a shell command. Errors and uncertain answers fail closed. */
 export async function checkShellCommandSafety(command: string, cwd: string, token: CancellationToken, apiKey = process.env.CUSTOM_LLM_TOKEN, fetcher: typeof fetch = fetch, taskContext = ''): Promise<{ safe: boolean; detail: string; responseId?: string; responseModel?: string; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }> {
@@ -71,10 +77,10 @@ export async function checkShellCommandSafety(command: string, cwd: string, toke
 			throw new Error('Jev returned an invalid shell safety decision.');
 		}
 		const safe = answer.choice === 'safe' && safeProbability >= SAFE_THRESHOLD;
-		const reasonText = reason?.type === 'choice' && reason.choice && RISK_REASONS[reason.choice] ? ` ${RISK_REASONS[reason.choice]}` : '';
+		const risk = reason?.type === 'choice' && reason.choice && RISK_REASONS[reason.choice] ? RISK_REASONS[reason.choice] : '';
 		return {
 			safe,
-			detail: `Jev assessed it as ${answer.choice ?? 'uncertain'} (safe probability ${safeProbability.toFixed(2)}, unsafe probability ${unsafeProbability.toFixed(2)}).${reasonText}`,
+			detail: describeJevDecision(safe, answer.choice, risk, Math.round(safeProbability * 100), Math.round(unsafeProbability * 100)),
 			responseId: payload.id,
 			responseModel: payload.model,
 			usage: { inputTokens: payload.usage?.input_tokens, outputTokens: payload.usage?.output_tokens, totalTokens: payload.usage ? (payload.usage.input_tokens ?? 0) + (payload.usage.output_tokens ?? 0) : undefined },
