@@ -426,20 +426,47 @@ function renderImagePreview(): void {
 		wrapper.append(thumb, remove); preview.append(wrapper);
 	}
 }
-element('attach-image').onclick = () => imageInput.click();
-imageInput.onchange = async () => {
-	try {
-		for (const file of [...(imageInput.files ?? [])]) {
-			if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) { throw new Error('Use PNG, JPEG, WebP, or GIF images.'); }
-			if (file.size === 0 || file.size > 8 * 1024 * 1024) { throw new Error('Each image must be 8 MB or smaller.'); }
-			if (attachedImages.length >= 4) { throw new Error('Attach up to 4 images per message.'); }
+// Validates and base64-encodes images so both the file picker and drag-and-drop share one path.
+// Errors report every rejected file so a multi-image drop names what failed.
+async function attachImages(files: Iterable<File>): Promise<void> {
+	const rejected: string[] = [];
+	const incoming = [...files];
+	for (const file of incoming) {
+		if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) { rejected.push(`${file.name || 'image'} (use PNG, JPEG, WebP, or GIF)`); continue; }
+		if (file.size === 0 || file.size > 8 * 1024 * 1024) { rejected.push(`${file.name || 'image'} (each image must be 8 MB or smaller)`); continue; }
+		if (attachedImages.length >= 4) { rejected.push(`${file.name || 'image'} (attach up to 4 images per message)`); continue; }
+		try {
 			const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] || ''); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
 			attachedImages.push({ mimeType: file.type as UploadedImage['mimeType'], data: base64 });
-		}
-		renderImagePreview(); element('error').textContent = '';
-	} catch (cause) { error(cause); }
+		} catch { rejected.push(`${file.name || 'image'} (could not be read)`); }
+	}
+	renderImagePreview();
+	if (rejected.length) { throw new Error(`Could not attach: ${rejected.join('; ')}.`); }
+}
+element('attach-image').onclick = () => imageInput.click();
+imageInput.onchange = async () => {
+	try { await attachImages(imageInput.files ?? []); element('error').textContent = ''; }
+	catch (cause) { error(cause); }
 	finally { imageInput.value = ''; }
 };
+// Drag-and-drop onto the composer attaches images through the same validation as the picker.
+const composer = element('composer');
+composer.addEventListener('dragover', event => {
+	if (!event.dataTransfer?.types.includes('Files')) { return; }
+	event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; composer.classList.add('drag-over');
+});
+composer.addEventListener('dragleave', event => { if (!event.relatedTarget || !composer.contains(event.relatedTarget as Node)) { composer.classList.remove('drag-over'); } });
+composer.addEventListener('drop', async event => {
+	const files = [...(event.dataTransfer?.files ?? [])];
+	if (!files.length) { composer.classList.remove('drag-over'); return; } // text drops keep the default behavior
+	event.preventDefault();
+	composer.classList.remove('drag-over');
+	try { await attachImages(files); element('error').textContent = ''; prompt.focus(); }
+	catch (cause) { error(cause); }
+});
+// Dropping an image outside the composer must not navigate the privileged desktop page away.
+document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); } });
+document.addEventListener('drop', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); } });
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
 function renderAgniAccount(): void {
 	element('account-status').textContent = agniLoginPending ? 'Waiting for authorization in your browser…' : agniAccount?.email || (agniAccount ? 'Signed in to Agni' : 'Not signed in');
