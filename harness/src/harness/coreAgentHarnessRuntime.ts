@@ -65,6 +65,7 @@ export interface ICoreAgentHarnessHost {
 	getFlag?(key: string): boolean | undefined;
 	debug?(): boolean;
 	createObservabilitySession?(request: AgentRequest): Promise<ICoreAgentAgento11ySession | undefined>;
+	getConversationSpan?(): Span;
 	beginUserQuestionWait?(runSpan: Span): boolean;
 }
 
@@ -166,7 +167,7 @@ export class CoreAgentHarnessRuntime {
 			'core_agent.mode': mode,
 			'core_agent.model': modelId,
 			'core_agent.surface': request.workingDirectory ? 'agents' : 'chat',
-		});
+		}, this.host.getConversationSpan?.());
 		let keepRunSpanOpenForUser = false;
 		const beginUserQuestionWait = () => {
 			keepRunSpanOpenForUser = (this.host.beginUserQuestionWait?.(runSpan) ?? false) || keepRunSpanOpenForUser;

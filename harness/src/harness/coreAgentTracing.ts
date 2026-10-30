@@ -11,6 +11,7 @@ let tracerProvider: TracerProvider | undefined;
 let meterProvider: MeterProvider | undefined;
 let tracer: Tracer | undefined;
 let phaseDuration: Histogram | undefined;
+const conversationSpans = new Map<string, Span>();
 
 export function initializeCoreAgentTracing(
 	endpoint: string | undefined,
@@ -69,11 +70,22 @@ export function startCoreAgentSpan(name: string, attributes: Record<string, stri
 	return tracer?.startSpan(name, { attributes }, parentContext) ?? trace.getTracer(CORE_AGENT_AGENTO11Y_AGENT_NAME, CORE_AGENT_AGENTO11Y_AGENT_VERSION).startSpan(name, { attributes }, parentContext);
 }
 
+export function getCoreAgentConversationSpan(conversationId: string): Span {
+	let span = conversationSpans.get(conversationId);
+	if (!span) {
+		span = startCoreAgentSpan('core_agent.conversation', { 'core_agent.surface': 'agents' });
+		conversationSpans.set(conversationId, span);
+	}
+	return span;
+}
+
 export function endCoreAgentSpan(span: Span): void {
 	span.end();
 }
 
 export async function shutdownCoreAgentTracing(): Promise<void> {
+	for (const span of conversationSpans.values()) { span.end(); }
+	conversationSpans.clear();
 	const currentTracerProvider = tracerProvider;
 	const currentMeterProvider = meterProvider;
 	tracerProvider = undefined;

@@ -15,7 +15,7 @@ import { files } from './files.js';
 import { sendChatRequest } from './model.js';
 import { createTools } from './tools.js';
 import { CORE_AGENT_IMAGE_MODEL_ID } from './environment.js';
-import { endCoreAgentSpan, startCoreAgentSpan } from './harness/coreAgentTracing.js';
+import { endCoreAgentSpan, getCoreAgentConversationSpan, startCoreAgentSpan } from './harness/coreAgentTracing.js';
 import type { Span } from '@opentelemetry/api';
 
 import type { AgentQuestion } from './questions.js';
@@ -136,6 +136,7 @@ export class NativeAgentSession {
 		let lastRequestLength = 0;
 		const harness = new CoreAgentHarnessRuntime({
 			log, createObservabilitySession,
+			getConversationSpan: () => getCoreAgentConversationSpan(this.id),
 			beginUserQuestionWait: runSpan => {
 				if (autopilot) { return false; }
 				if (!this.pendingUserQuestionWait) {
