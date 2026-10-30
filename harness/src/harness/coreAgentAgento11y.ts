@@ -2,6 +2,7 @@
 import { Resource, generateUuid, Logger, ChatMessageRole, AgentMessage, ToolCallPart, AgentRequest } from '../contracts.js';
 import type { ExportGenerationsRequest, ExportGenerationsResponse, ExportWorkflowStepsRequest, ExportWorkflowStepsResponse, GenerationExporter } from '@grafana/agento11y-core';
 import { toCoreAgentApiModelId } from '../coreAgentProviderProfiles.js';
+import { initializeCoreAgentTracing, shutdownCoreAgentTracing } from './coreAgentTracing.js';
 
 export const CORE_AGENT_AGENTO11Y_AGENT_NAME = 'coreAgentHarness';
 export const CORE_AGENT_AGENTO11Y_AGENT_VERSION = '1.0.0';
@@ -204,6 +205,7 @@ export async function shutdownCoreAgentAgento11y(): Promise<void> {
 	if (client) {
 		await client.shutdown();
 	}
+	await shutdownCoreAgentTracing();
 }
 
 
@@ -294,6 +296,7 @@ async function createSdkClient(logService: Pick<Logger, 'info' | 'warn'>): Promi
 		return undefined;
 	}
 	try {
+		initializeCoreAgentTracing(parsed.otlpEndpoint, parseOtlpHeaders(parsed.otlpHeaders), (message, error) => logService.warn(message, error));
 		const exporter = new GenerationHttpExporter(parsed, logService);
 		const otlp = createOtlpExporters(parsed, logService);
 		logService.info('[CoreAgent][agento11y] client initialized');

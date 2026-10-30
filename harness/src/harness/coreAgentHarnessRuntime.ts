@@ -44,6 +44,8 @@ import {
 	toolResultToChatMessagePart
 } from './coreAgentToolSelector.js';
 import { CORE_AGENT_VISIBLE_TOOL_TURN_WORD_CAP, visiblePrefixByWordLimit } from './prompts/sections/outputEfficiency.js';
+import { endCoreAgentSpan, startCoreAgentSpan, withCoreAgentSpan } from './coreAgentTracing.js';
+import type { Span } from '@opentelemetry/api';
 
 export interface ICoreAgentHarnessHost {
 	readonly log: Pick<Logger, 'info' | 'warn' | 'error'>;
@@ -63,6 +65,7 @@ export interface ICoreAgentHarnessHost {
 	getFlag?(key: string): boolean | undefined;
 	debug?(): boolean;
 	createObservabilitySession?(request: AgentRequest): Promise<ICoreAgentAgento11ySession | undefined>;
+	beginUserQuestionWait?(runSpan: Span): boolean;
 }
 
 export interface ICoreAgentHarnessResult extends AgentResult {
@@ -159,7 +162,17 @@ export class CoreAgentHarnessRuntime {
 		}
 
 		const obs = await this.host.createObservabilitySession?.(request);
+		const runSpan = startCoreAgentSpan('core_agent.run', {
+			'core_agent.mode': mode,
+			'core_agent.model': modelId,
+			'core_agent.surface': request.workingDirectory ? 'agents' : 'chat',
+		});
+		let keepRunSpanOpenForUser = false;
+		const beginUserQuestionWait = () => {
+			keepRunSpanOpenForUser = (this.host.beginUserQuestionWait?.(runSpan) ?? false) || keepRunSpanOpenForUser;
+		};
 		let previousGenerationId: string | undefined;
+		let previousGenerationCompletedAt: number | undefined;
 		const obsTags = {
 			surface: request.workingDirectory ? 'agents' : 'chat',
 			mode,
@@ -186,7 +199,7 @@ export class CoreAgentHarnessRuntime {
 
 				if (compactionEnabled && iteration - lastCompactionCheckIteration >= 4) {
 					lastCompactionCheckIteration = iteration;
-					const compacted = await compactCoreAgentMessages(
+					const compacted = await withCoreAgentSpan('core_agent.compaction', { 'core_agent.iteration': iteration + 1 }, () => compactCoreAgentMessages(
 						messages,
 						mission,
 						async text => this._countTokens(modelId, text, token),
@@ -206,7 +219,7 @@ export class CoreAgentHarnessRuntime {
 							if (!summary.trim()) { throw new Error('Conversation summarization returned no text.'); }
 							return summary.trim();
 						},
-					);
+					), runSpan);
 					if (compacted.compacted) {
 						messages.length = 0;
 						messages.push(...compacted.messages);
@@ -240,6 +253,12 @@ export class CoreAgentHarnessRuntime {
 				let responseText = '';
 				const toolUses: ToolCallPart[] = [];
 				const isExplanationTurn = explanationTurnPending;
+				if (previousGenerationCompletedAt !== undefined) {
+					runSpan.addEvent('core_agent.generation_gap', {
+						'core_agent.next_iteration': iteration + 1,
+						'core_agent.generation_gap_ms': Math.max(0, Math.round(performance.now() - previousGenerationCompletedAt)),
+					});
+				}
 				const generation = obs?.startGeneration({
 					modelName: modelId,
 					messages,
@@ -250,32 +269,32 @@ export class CoreAgentHarnessRuntime {
 				});
 
 				try {
-					const response = await this.host.sendChatRequest(
-						modelId,
-						messages,
-						lmOptions,
-						token,
-					);
+					const response = await withCoreAgentSpan('core_agent.model_request', {
+						'core_agent.iteration': iteration + 1,
+						'gen_ai.request.model': modelId,
+					}, () => this.host.sendChatRequest(modelId, messages, lmOptions, token), runSpan);
 
 					const thinkingId = `core-agent-thinking-${iteration}`;
 					let thinkingSeen = false;
-					for await (const part of response.stream) {
-						if (token.isCancellationRequested) {
-							break;
+					await withCoreAgentSpan('core_agent.model_stream', { 'core_agent.iteration': iteration + 1 }, async () => {
+						for await (const part of response.stream) {
+							if (token.isCancellationRequested) {
+								break;
+							}
+							const chunks = Array.isArray(part) ? part : [part];
+							for (const chunk of chunks) {
+								this._collectResponsePart(chunk, toolUses, delta => {
+									generation?.noteFirstToken();
+									responseText += delta;
+								}, thinkingDelta => {
+									generation?.noteFirstToken();
+									thinkingSeen = true;
+									progress([{ kind: 'thinking', value: thinkingDelta, id: thinkingId }]);
+								});
+							}
 						}
-						const chunks = Array.isArray(part) ? part : [part];
-						for (const chunk of chunks) {
-							this._collectResponsePart(chunk, toolUses, delta => {
-								generation?.noteFirstToken();
-								responseText += delta;
-							}, thinkingDelta => {
-								generation?.noteFirstToken();
-								thinkingSeen = true;
-								progress([{ kind: 'thinking', value: thinkingDelta, id: thinkingId }]);
-							});
-						}
-					}
-					const modelResult = await response.result;
+					}, runSpan);
+					const modelResult = await withCoreAgentSpan('core_agent.model_result', { 'core_agent.iteration': iteration + 1 }, () => response.result, runSpan);
 					if (thinkingSeen) {
 						progress([{ kind: 'thinking', value: '', id: thinkingId }]);
 					}
@@ -293,6 +312,7 @@ export class CoreAgentHarnessRuntime {
 						toolUses,
 						stopReason: token.isCancellationRequested ? 'cancelled' : (toolUses.length ? 'tool_calls' : 'stop'),
 					});
+					previousGenerationCompletedAt = performance.now();
 				} catch (err) {
 					generation?.complete({
 						responseText,
@@ -330,7 +350,7 @@ export class CoreAgentHarnessRuntime {
 					}
 					if (askThisTurn) {
 						messages.push(assistantMessageFromResponse(responseText, []));
-						const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
+						const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages, beginUserQuestionWait);
 						if (decision === 'stop' || decision === 'unavailable') {
 							return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
 								? localize('coreAgent.needDecision', 'I need a decision to continue.')
@@ -401,7 +421,7 @@ export class CoreAgentHarnessRuntime {
 						toolResultsLog.push({ toolCallId: toolUse.toolCallId, preview: skipped, isError: true });
 					}
 					collector.addIteration(iterationLog);
-					const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages);
+					const decision = await this._fallbackAskQuestions(request, mission, pendingAskKind ?? 'stall', countTokens, token, messages, beginUserQuestionWait);
 					if (decision === 'stop' || decision === 'unavailable') {
 						return this._stopForUserDecision(mission, finish, progress, decision === 'unavailable'
 							? localize('coreAgent.needDecision', 'I need a decision to continue.')
@@ -431,7 +451,7 @@ export class CoreAgentHarnessRuntime {
 					parameters: normalizeToolParameters(toolUse.parameters),
 				}));
 
-				const executed = await executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
+				const executed = await withCoreAgentSpan('core_agent.tool_batch', { 'core_agent.iteration': iteration + 1, 'core_agent.tool_count': scheduled.length }, () => executeCoreAgentToolBatch(scheduled, async (call, callToken) => {
 					if (!call.toolId) {
 						const errorText = localize('coreAgent.unknownTool', 'Unknown tool: {0}', call.name);
 						return { errorText, isError: true as const, resultText: errorText, mutating: false, path: undefined as string | undefined, durationMs: 0 };
@@ -469,7 +489,13 @@ export class CoreAgentHarnessRuntime {
 						requestModel: modelId,
 					});
 					try {
-						const toolResult = await this.host.invokeTool(invocation, countTokens, callToken);
+						if (call.toolId === AskQuestionsToolId || call.name === CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions) {
+							beginUserQuestionWait();
+						}
+						const toolResult = await withCoreAgentSpan('core_agent.tool.execute', {
+							'core_agent.tool.name': call.name,
+							'core_agent.iteration': iteration + 1,
+						}, () => this.host.invokeTool(invocation, countTokens, callToken), runSpan);
 						const textParts: ToolTextPart[] = toolResult.content
 							.filter((part: ToolResult['content'][number]): part is ToolTextPart => part.kind === 'text');
 						let resultText = stringifyToolResultContent(toolResult.content) || toolResult.toolResultMessage?.toString() || '(empty result)';
@@ -523,7 +549,7 @@ export class CoreAgentHarnessRuntime {
 				}, token, {
 					parallel: parallelEnabled,
 					maxParallel: options.maxParallelTools ?? profile.maxParallelToolCalls ?? CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS,
-				});
+				}), runSpan);
 
 				let verifiedComplete = false;
 				let stallAction: CoreAgentStallAction = 'none';
@@ -638,6 +664,7 @@ export class CoreAgentHarnessRuntime {
 				}
 			}
 		} finally {
+			if (!keepRunSpanOpenForUser) { endCoreAgentSpan(runSpan); }
 			// A final answer should not remain marked as running while telemetry exporters
 			// flush over the network. Shutdown still performs a full flush; here we let
 			// the per-turn export finish in the background and log any failure.
@@ -665,6 +692,7 @@ export class CoreAgentHarnessRuntime {
 		countTokens: CountTokensCallback,
 		token: CancellationToken,
 		messages: AgentMessage[],
+		beginUserQuestionWait: () => void,
 	): Promise<'stop' | 'continue' | 'unavailable'> {
 		const lastEvidence = [...mission.evidence.values()].at(-1)?.summary ?? '(none)';
 		const callId = generateUuid();
@@ -682,6 +710,7 @@ export class CoreAgentHarnessRuntime {
 			}],
 		};
 		try {
+			beginUserQuestionWait();
 			const toolResult = await this.host.invokeTool({
 				callId,
 				toolId: AskQuestionsToolId,

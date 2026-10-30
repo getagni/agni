@@ -110,6 +110,10 @@ For generation and workflow exports, set `AGENTO11Y_ENDPOINT`,
 and `AGENTO11Y_PROTOCOL` / `AGENTO11Y_AUTH_MODE` settings remain supported.
 For traces and metrics, also set `OTEL_EXPORTER_OTLP_ENDPOINT` and the required
 `OTEL_EXPORTER_OTLP_HEADERS` for your receiver.
+The OpenTelemetry SDK exports parented harness traces for compaction, model
+request setup, response streaming, result collection, and tool batches, plus
+`core_agent.phase.duration` metrics. These phase spans contain timing and
+low-cardinality phase metadata; they do not include prompts or tool contents.
 
 Shutdown flushes exports. Integration tests exercise the real CLI against local
 HTTP receivers for generations, workflow steps, traces, and metrics, including

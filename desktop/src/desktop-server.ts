@@ -103,7 +103,10 @@ async function configureWorkspaceEnvironment(path: string): Promise<void> {
 	const firecrawlChanged = process.env.FIRECRAWL_API_KEY !== firecrawlKey;
 	if (!telemetryChanged && !firecrawlChanged && process.env.CUSTOM_LLM_URL === modelUrl && process.env.CUSTOM_LLM_TOKEN === modelToken) { return; }
 	if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before switching project configuration.'); }
-	if (telemetryChanged) { await shutdownNativeObservability(); }
+	if (telemetryChanged) {
+		for (const session of sessions.values()) { session.endUserQuestionWait('telemetry_reconfigured'); }
+		await shutdownNativeObservability();
+	}
 	for (const key of telemetryKeys) {
 		if (next[key]) { process.env[key] = next[key]; }
 		else { delete process.env[key]; }
@@ -289,13 +292,13 @@ const server = createServer(async (request, response) => {
 				if (questionId && !task.messages.some(message => message.id === questionId && message.role === 'questions' && !message.answered)) { throw new Error('These questions have already been answered.'); }
 				if (task.status === 'running') {
 					if (!questionId) { throw new Error('This task is already running.'); }
-					sessions.get(task.id)?.cancel();
+					sessions.get(task.id)?.cancel('user_answer');
 					await taskRuns.get(task.id);
 				} else if (sessions.get(task.id)?.running) {
 					// Cancel marks the task stopped immediately so the UI can respond, but the
 					// harness still has to unwind its current request and persist its transcript.
 					// A quick resend must wait for that cleanup before starting the next turn.
-					sessions.get(task.id)?.cancel();
+					sessions.get(task.id)?.cancel(questionId ? 'user_answer' : 'cancelled');
 					await taskRuns.get(task.id);
 				}
 				if (!state().settings.configured) { throw new Error('Set your model endpoint and API token in Settings.'); }

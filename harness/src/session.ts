@@ -15,6 +15,8 @@ import { files } from './files.js';
 import { sendChatRequest } from './model.js';
 import { createTools } from './tools.js';
 import { CORE_AGENT_IMAGE_MODEL_ID } from './environment.js';
+import { endCoreAgentSpan, startCoreAgentSpan } from './harness/coreAgentTracing.js';
+import type { Span } from '@opentelemetry/api';
 
 import type { AgentQuestion } from './questions.js';
 
@@ -55,6 +57,7 @@ export class NativeAgentSession {
 	private cancellation: CancellationTokenSource | undefined;
 	private pendingShellApproval: string | undefined;
 	private readonly approvedShellCommands = new Set<string>();
+	private pendingUserQuestionWait: { runSpan: Span; waitSpan: Span } | undefined;
 	private transcript: AgentMessage[];
 
 	constructor(readonly id: string, readonly cwd: string, history: AgentMessage[] = []) {
@@ -63,10 +66,22 @@ export class NativeAgentSession {
 
 	get history(): AgentMessage[] { return this.transcript; }
 	get running(): boolean { return !!this.cancellation; }
-	cancel(): void { this.cancellation?.cancel(); }
+	cancel(reason: 'cancelled' | 'user_answer' = 'cancelled'): void {
+		this.endUserQuestionWait(reason);
+		this.cancellation?.cancel();
+	}
+	endUserQuestionWait(reason: string): void {
+		const pending = this.pendingUserQuestionWait;
+		this.pendingUserQuestionWait = undefined;
+		if (!pending) { return; }
+		pending.waitSpan.setAttribute('core_agent.user_wait.end_reason', reason);
+		endCoreAgentSpan(pending.waitSpan);
+		endCoreAgentSpan(pending.runSpan);
+	}
 
 	async run(prompt: string, model: string, readOnly: boolean, emit: (event: NativeAgentEvent) => void, webSearchEnabled = true, autopilot = false, inputWindowTokens?: number, images: AgentImage[] = []): Promise<ICoreAgentHarnessResult> {
 		if (this.running) { throw new Error('This task is already running.'); }
+		this.endUserQuestionWait('user_replied');
 		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Configure your model endpoint and API token in Settings.'); }
 		if (this.pendingShellApproval) {
 			if (/\bRun this exact command once\b/i.test(prompt)) { this.approvedShellCommands.add(this.pendingShellApproval); }
@@ -121,6 +136,16 @@ export class NativeAgentSession {
 		let lastRequestLength = 0;
 		const harness = new CoreAgentHarnessRuntime({
 			log, createObservabilitySession,
+			beginUserQuestionWait: runSpan => {
+				if (autopilot) { return false; }
+				if (!this.pendingUserQuestionWait) {
+					this.pendingUserQuestionWait = {
+						runSpan,
+						waitSpan: startCoreAgentSpan('core_agent.user_question_wait', { 'core_agent.user_wait.kind': 'ask_user' }, runSpan),
+					};
+				}
+				return true;
+			},
 			sendChatRequest: async (modelId, messages, options, token) => {
 				currentMessages = messages;
 				lastRequestLength = messages.length;
