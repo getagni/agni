@@ -264,6 +264,34 @@ test('finish_reason clears the running state even when the provider keeps its st
 	await app.stop();
 });
 
+test('final tokens arriving in the [DONE] chunk are kept and the task stops running', { timeout: 15000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-stream-done-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const model = createServer(async (req, res) => {
+		let body = ''; for await (const chunk of req) { body += chunk; }
+		if (JSON.parse(body).model === 'openai/gpt-4o') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'Streaming test' } }] })); return; }
+		if (req.url !== '/chat') { res.writeHead(200).end('{}'); return; }
+		res.writeHead(200, { 'content-type': 'text/event-stream' });
+		// The terminal chunk carries the closing sentence tokens and [DONE] in a single
+		// network write, and the provider leaves the connection open afterwards.
+		res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'The answer begins.' } }] })}\n\n`);
+		res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: ' The closing sentence.' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const app = await launch(dir, `http://127.0.0.1:${model.address().port}/chat`);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', { readOnly: true });
+	await app.api(`/tasks/${task.id}/send`, { prompt: 'Hello', readOnly: true });
+	const completed = await waitFor(async () => { const item = (await app.api('/state')).tasks[0]; return item.status !== 'running' && item; });
+	assert.equal(completed.status, 'idle');
+	const assistant = completed.messages.filter(message => message.role === 'assistant').at(-1);
+	assert.ok(assistant, 'expected an assistant message');
+	assert.equal(assistant.text, 'The answer begins. The closing sentence.');
+	await app.stop();
+});
+
 test('a completed chat does not wait for Grafana exporters to flush', { timeout: 15000 }, async t => {
 	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-telemetry-flush-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
