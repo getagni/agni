@@ -152,6 +152,38 @@ test('multiple projects and task model choices survive restart', { timeout: 1000
 	await app.stop();
 });
 
+test('project sidebar order persists across restart when reordered by drag and drop', { timeout: 10000 }, async t => {
+	const first = await mkdtemp(join(tmpdir(), 'core-desktop-order-a-'));
+	const second = await mkdtemp(join(tmpdir(), 'core-desktop-order-b-'));
+	const third = await mkdtemp(join(tmpdir(), 'core-desktop-order-c-'));
+	const paths = await Promise.all([first, second, third].map(path => realpath(path)));
+	t.after(() => { for (const path of [first, second, third]) { void rm(path, { recursive: true, force: true }); } });
+	let app = await launch(first, 'http://127.0.0.1:12345/chat', false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: first });
+	await app.api('/workspace', { path: second });
+	await app.api('/workspace', { path: third });
+	let state = await app.api('/state');
+	assert.deepEqual(state.projects, paths);
+	// Drag the third project to the top of the sidebar, like the desktop UI does.
+	await app.api('/projects/reorder', { order: [paths[2], paths[0], paths[1]] });
+	state = await app.api('/state');
+	assert.deepEqual(state.projects, [paths[2], paths[0], paths[1]]);
+	// Unknown or non-string paths are rejected instead of being appended to the list.
+	await assert.rejects(() => app.api('/projects/reorder', { order: ['/no/such/project', 5, null] }), /Provide the project paths|match known projects/);
+	state = await app.api('/state');
+	assert.deepEqual(state.projects, [paths[2], paths[0], paths[1]]);
+	// Partially known orders keep the known projects and append the rest in place.
+	await app.api('/projects/reorder', { order: [paths[1]] });
+	state = await app.api('/state');
+	assert.deepEqual(state.projects, [paths[1], paths[2], paths[0]]);
+	await app.stop();
+	app = await launch(first, 'http://127.0.0.1:12345/chat', false);
+	state = await app.api('/state');
+	assert.deepEqual(state.projects, [paths[1], paths[2], paths[0]]);
+	await app.stop();
+});
+
 test('web search setting persists and controls the tools offered to the agent', { timeout: 10000 }, async t => {
 	const dir = await mkdtemp(join(tmpdir(), 'core-desktop-web-settings-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));

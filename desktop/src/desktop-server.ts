@@ -243,6 +243,20 @@ const server = createServer(async (request, response) => {
 		}
 		else if (pathname === '/oauth/cancel') { loginFlow = undefined; }
 		else if (pathname === '/workspace') { await queueWorkspace(text(input.path)); }
+	else if (pathname === '/projects/reorder') {
+		const requested = Array.isArray(input.order) ? input.order : [];
+		if (requested.some(path => typeof path !== 'string' || !path.trim())) { throw new Error('Provide the project paths in their new order.'); }
+		const reordered: string[] = [];
+		const seen = new Set<string>();
+		for (const path of requested) {
+			const canonical = await realpath(path).catch(() => path);
+			if (!projects.includes(canonical) || seen.has(canonical)) { continue; }
+			seen.add(canonical); reordered.push(canonical);
+		}
+		if (!reordered.length) { throw new Error('None of the provided paths match known projects.'); }
+		projects = [...reordered, ...projects.filter(path => !seen.has(path))];
+		await save(); broadcast();
+	}
 		else if (pathname === '/settings') {
 			if (runs.size || tasks.some(task => task.status === 'running')) { throw new Error('Stop running tasks before changing settings.'); }
 			const endpoint = new URL(text(input.endpoint)); if (!['https:', 'http:'].includes(endpoint.protocol)) { throw new Error('Use an HTTP or HTTPS model endpoint.'); }

@@ -273,6 +273,17 @@ async function selectProject(path: string, taskId = ''): Promise<void> {
 		render();
 	} catch (cause) { error(cause); }
 }
+let draggingProject = '';
+function clearDropIndicators(): void { for (const item of element('tasks').querySelectorAll('.drop-before, .drop-after')) { item.classList.remove('drop-before', 'drop-after'); } }
+async function reorderProjects(dragged: string, before: string | ''): Promise<void> {
+	try {
+		const order = state.projects.filter(path => path !== dragged);
+		if (before) { order.splice(order.indexOf(before), 0, dragged); } else { order.push(dragged); }
+		state.projects = order;
+		render();
+		await api('/projects/reorder', { order });
+	} catch (cause) { error(cause); }
+}
 function render(): void {
 	const task = current();
 	element('project').textContent = state.workspace.split('/').pop() || 'No project open';
@@ -292,6 +303,34 @@ function render(): void {
 		group.ontoggle = () => { if (group.open) { expandedProjects.add(path); } else { expandedProjects.delete(path); } };
 		const heading = document.createElement('summary');
 		const project = document.createElement('button'); project.type = 'button'; project.className = `project ${path === state.workspace ? 'active' : ''}`; project.textContent = path.split('/').pop() || path; project.title = path;
+		project.draggable = true;
+		project.ondragstart = event => { event.dataTransfer?.setData('text/plain', path); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; } draggingProject = path; project.classList.add('dragging'); };
+		project.ondragend = () => { draggingProject = ''; clearDropIndicators(); project.classList.remove('dragging'); };
+		project.ondragover = event => {
+			if (!draggingProject || draggingProject === path || !event.dataTransfer) { return; }
+			event.preventDefault();
+			event.dataTransfer.dropEffect = 'move';
+			const rect = project.getBoundingClientRect();
+			const after = event.clientY > rect.top + rect.height / 2;
+			clearDropIndicators();
+			project.classList.add(after ? 'drop-after' : 'drop-before');
+		};
+		project.ondragleave = () => project.classList.remove('drop-before', 'drop-after');
+		project.ondrop = event => {
+			if (!event.dataTransfer) { return; }
+			const dragged = draggingProject || event.dataTransfer.getData('text/plain');
+			event.preventDefault();
+			draggingProject = '';
+			clearDropIndicators();
+			if (!dragged || dragged === path) { return; }
+			const rect = project.getBoundingClientRect();
+			const dropAfter = event.clientY > rect.top + rect.height / 2;
+			const rest = state.projects.filter(item => item !== dragged);
+			const index = rest.indexOf(path);
+			// Dropping above an item inserts before it; below inserts after it.
+			const before = dropAfter ? rest[index + 1] || '' : path;
+			void reorderProjects(dragged, before);
+		};
 		project.onclick = event => { event.preventDefault(); void selectProject(path); }; heading.append(project); group.append(heading);
 		for (const item of state.tasks.filter(task => task.cwd === path)) {
 			const button = document.createElement('button'); button.className = `task ${item.id === selected ? 'active' : ''} ${item.status}`; button.textContent = item.title; button.title = `${item.title}\n${item.cwd}`;
