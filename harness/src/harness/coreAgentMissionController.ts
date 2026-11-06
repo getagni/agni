@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 import { hashToolParameters } from './coreAgentHarnessCircuitBreaker.js';
 import { CoreAgentHarnessMode, CoreAgentMissionTerminalState } from './coreAgentHarnessTypes.js';

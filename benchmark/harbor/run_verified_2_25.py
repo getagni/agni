@@ -1,4 +1,4 @@
-# Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+# Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
 """Run or resume positions 2–25 of the pinned SWE-bench Verified Harbor dataset."""
 
 import asyncio

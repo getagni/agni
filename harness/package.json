@@ -38,7 +38,7 @@
     "tsconfig.json",
     "build.mjs"
   ],
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.300.0",

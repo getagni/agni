@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (c) Microsoft Corporation. All rights reserved.
- *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *  Copyright (c) 2026 Agni. All rights reserved.
+ *  Licensed under the GNU Affero General Public License v3.0. See LICENSE.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 import { CancellationToken, generateUuid, localize, Logger, AgentProgress, ChatMessageRole, AgentMessage, ResponsePart, ToolCallPart, ModelResponse, HistoryEntry, AgentRequest, AgentResult, AskQuestionsToolId, TaskCompleteToolId, CountTokensCallback, ToolDefinition, ToolInvocation, ToolResult, ToolTextPart } from '../contracts.js';
 import {

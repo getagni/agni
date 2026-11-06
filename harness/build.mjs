@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+// Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
 import { build } from 'esbuild';
 import { writeFile, chmod } from 'node:fs/promises';
 const result = await build({

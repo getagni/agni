@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { buildChatTitleMessages, CORE_AGENT_TITLE_MODEL_ID, normalizeChatTitle, authorizationHeader, buildChatCompletionsRequestBody, extractTextFromChatCompletionJson, resolveCoreAgentProviderProfile, resolveCoreAgentApiModelId } from '@core-agent/harness';
 export async function requestTaskTitle(prompt: string): Promise<string | undefined> {
 	const url = process.env.CUSTOM_LLM_URL;

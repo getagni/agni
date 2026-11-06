@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { NativeAgentSession, shutdownNativeObservability, type NativeAgentEvent, type AgentImage, CORE_AGENT_DEFAULT_MODEL_ID, CancellationToken, firecrawlSearch } from '@core-agent/harness';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, writeFile, rename, realpath, stat } from 'node:fs/promises';

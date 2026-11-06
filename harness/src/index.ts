@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- * Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+ * Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
  *--------------------------------------------------------------------------------------------*/
 export { CoreAgentHarnessRuntime as AgniHarness, CoreAgentHarnessRuntime as CoreAgentHarness } from './harness/coreAgentHarnessRuntime.js';
 export type { ICoreAgentHarnessHost, ICoreAgentHarnessHost as IAgniHarnessHost, ICoreAgentHarnessResult, ICoreAgentHarnessResult as IAgniHarnessResult } from './harness/coreAgentHarnessRuntime.js';

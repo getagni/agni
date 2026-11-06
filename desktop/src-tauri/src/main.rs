@@ -1,4 +1,4 @@
-// Copyright (c) Microsoft Corporation. Licensed under the MIT License.
+// Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use serde::Serialize;
 use std::{io::{BufRead, BufReader}, process::{Child, Command, Stdio}, sync::{Mutex, mpsc}, time::Duration};

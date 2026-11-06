@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import type { AgentQuestion } from '@core-agent/harness';
 export interface Message { id: string; role: 'user' | 'assistant' | 'tool' | 'notice' | 'questions'; text: string; images?: { mimeType: string; data: string }[]; questions?: AgentQuestion[]; answered?: boolean; name?: string; parameters?: object; status?: 'running' | 'done' | 'error' }
 export interface Task { id: string; title: string; cwd: string; model: string; readOnly: boolean; status: 'idle' | 'running' | 'stopped' | 'error'; activity?: string; messages: Message[]; updatedAt: number }

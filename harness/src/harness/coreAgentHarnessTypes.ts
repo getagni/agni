@@ -1,6 +1,6 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (c) Microsoft Corporation. All rights reserved.
- *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *  Copyright (c) 2026 Agni. All rights reserved.
+ *  Licensed under the GNU Affero General Public License v3.0. See LICENSE.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
 import { CORE_AGENT_DEFAULT_MAX_REPEATED_TOOL_FAILURES, CORE_AGENT_TURN_WINDOW } from '../coreAgentConstants.js';

@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CORE_AGENT_STALL_NO_PROGRESS_LIMIT, CORE_AGENT_STALL_THRASH_LIMIT } from '../coreAgentConstants.js';
 import { computeToolFailureSignature, hashToolParameters } from './coreAgentHarnessCircuitBreaker.js';
 

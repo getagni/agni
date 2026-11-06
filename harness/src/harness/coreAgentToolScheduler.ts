@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationToken, AskQuestionsToolId, ManageTodoListToolToolId, ReviewPlanToolId, RunSubagentToolId, TaskCompleteToolId } from '../contracts.js';
 import { CORE_AGENT_APPLY_PATCH_TOOL_ID, CORE_AGENT_DEFAULT_MAX_PARALLEL_TOOLS, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_REPLACE_STRING_TOOL_ID, CORE_AGENT_RUN_SHELL_TOOL_ID, CORE_AGENT_RUN_SUBAGENT_TOOL_ID, CORE_AGENT_SHELL_JOB_TOOL_ID, CORE_AGENT_TOOL_OPENAI_NAMES } from '../coreAgentConstants.js';
 

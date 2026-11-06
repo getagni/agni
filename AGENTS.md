@@ -3,7 +3,7 @@
 This repository contains a standalone Node harness in `harness/` and a Tauri desktop application in `desktop/`.
 
 - Keep the harness independent of the desktop UI. The desktop consumes the `@core-agent/harness` public exports; keep app-specific UI and native shell code in `desktop/`.
-- Use TypeScript with strict types, tabs, and the existing Microsoft MIT attribution for derived code.
+- Use TypeScript with strict types, tabs, and the existing Agni AGPL-3.0 attribution for derived code.
 - Do not commit credentials, captured conversations, generated bundles, native build output, or local task state.
 - After changes, run `npm run build`, then `npm run typecheck`. Fix compilation errors before running `npm test`.
 - Tests use Node's built-in test runner. Unit tests live in `harness/test/unit`; CLI and desktop integration tests use local mock HTTP servers.

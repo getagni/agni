@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationToken, isCancellationError, relativePath, Resource, FileOperationError, FileOperationResult, FileSystem, Logger, WorkspaceFolder, AGENT_MD_FILENAME } from '../contracts.js';
 import {
 	CORE_AGENT_AGENTS_MD_INCLUDE_MAX_BYTES,

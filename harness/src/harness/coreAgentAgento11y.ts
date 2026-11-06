@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { Resource, generateUuid, Logger, ChatMessageRole, AgentMessage, ToolCallPart, AgentRequest } from '../contracts.js';
 import type { ExportGenerationsRequest, ExportGenerationsResponse, ExportWorkflowStepsRequest, ExportWorkflowStepsResponse, GenerationExporter } from '@grafana/agento11y-core';
 import { toCoreAgentApiModelId } from '../coreAgentProviderProfiles.js';

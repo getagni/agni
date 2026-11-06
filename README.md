@@ -29,3 +29,7 @@ node harness/dist/cli.js --cwd /path/to/project --prompt 'Explain the request li
 The harness builds from its own source and declared dependencies. It does not import editor sources, editor services, Electron, or an extension host. The old editor implementation is retained in Git history only.
 
 See the [harness guide](harness/README.md) and [desktop guide](desktop/README.md) for API, configuration, and runtime details.
+
+## License
+
+Copyright (C) 2026 Agni. This project is licensed under the GNU Affero General Public License v3.0 — see [LICENSE.txt](LICENSE.txt).

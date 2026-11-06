@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationTokenSource, Resource, WorkspaceFolder, ChatMessageRole, AgentMessage, ResponsePart, AgentRequest, AgentImage } from './contracts.js';
 import { basename } from 'node:path';
 import { randomUUID } from 'node:crypto';

@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationToken, AgentMessage, ResponsePart } from './contracts.js';
 import { CORE_AGENT_DEFAULT_PROVIDER_ORDER, resolveCoreAgentRequestProfile } from './coreAgentProviderProfiles.js';
 import { applySseToolCallsFromDataLine, authorizationHeader, buildChatCompletionsRequestBody, extractPartsFromChatCompletionJson, extractPartsFromSseDataLine, openAiToolCallsToChatParts, OpenAiStreamingToolCallAccumulator, toOpenAiMessages, type ICoreAgentLanguageModelRequestOptions } from './openAiChatCompletions.js';

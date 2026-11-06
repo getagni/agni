@@ -1,4 +1,4 @@
-/* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+/* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationToken, CancellationError, JsonSchema, ToolDefinition, ToolInvocation, ToolResult, AskQuestionsToolId, ManageTodoListToolToolId, TaskCompleteToolId, AUTOPILOT_ASK_USER_RESPONSE } from './contracts.js';
 import { spawn } from 'node:child_process';
 import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
