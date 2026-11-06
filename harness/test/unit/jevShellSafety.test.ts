@@ -1,7 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CancellationToken } from '../../src/contracts.js';
+import { CancellationToken, CancellationError, CancellationTokenSource } from '../../src/contracts.js';
 import { checkShellCommandSafety } from '../../src/jevShellSafety.js';
 
 function response(answer: unknown, ok = true, riskReason?: unknown): Response {
@@ -58,4 +58,23 @@ test('Jev clears confident safe commands and holds uncertain ones in plain langu
 	assert.match(borderline.detail, /only 70% sure this command is safe/);
 	assert.match(borderline.detail, /85% it needs to run on its own/);
 	assert.match(borderline.detail, /Jev notes it has broad or unclear side effects/);
+});
+
+test('Jev shell safety check aborts a stalled decision request and reports the timeout', async () => {
+	// A fetcher that honors AbortSignal but never resolves: before the fix this hung forever.
+	const stalled: typeof fetch = (_input, init) => new Promise<Response>((_resolve, reject) => {
+		init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+	});
+	await assert.rejects(() => checkShellCommandSafety('npm pack', '/workspace', CancellationToken.None, 'test-key', stalled, '', 25), /Jev shell safety check timed out/);
+});
+
+test('Jev timeout still yields a CancellationError when the user cancelled the task', async () => {
+	const stalled: typeof fetch = (_input, init) => new Promise<Response>((_resolve, reject) => {
+		init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+	});
+	const source = new CancellationTokenSource();
+	const pending = checkShellCommandSafety('npm pack', '/workspace', source.token, 'test-key', stalled, '', 60_000);
+	await new Promise(resolve => setTimeout(resolve, 5));
+	source.cancel();
+	await assert.rejects(pending, (error: unknown) => error instanceof CancellationError);
 });

@@ -120,7 +120,13 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: JSON.stringify({ safe: safety.safe, detail: safety.detail }), responseId: safety.responseId, responseModel: safety.responseModel, usage: safety.usage });
 						} catch (error) {
 							recordDecision?.({ modelName: JEV_SHELL_SAFETY_MODEL, provider: 'typesafe', input: JSON.stringify({ command: p.command, working_directory: cwd }), output: '', error: error instanceof Error ? error.message : String(error) });
-							throw error;
+							// A user cancellation propagates untouched. Any other check failure (timeout,
+							// HTTP error, missing token) still fails closed: hand the decision to the user in
+							// the chat window instead of hanging on 'Working…' or failing the whole run.
+							if (token.isCancellationRequested || error instanceof CancellationError) { throw error; }
+							if (autopilot) { throw new Error(`Shell command blocked in autopilot mode because Jev could not verify it (${error instanceof Error ? error.message : String(error)}).`); }
+							requestShellApproval(p.command, `Jev could not finish its safety review (${error instanceof Error ? error.message : String(error)}), so it needs your explicit approval before running this command.`);
+							return { content: [{ kind: 'text', value: 'SHELL_APPROVAL_REQUIRED: Stop here and wait for the user.' }] };
 						}
 						if (!safety.safe) {
 							if (autopilot) { throw new Error(`Shell command blocked in autopilot mode. ${safety.detail}`); }

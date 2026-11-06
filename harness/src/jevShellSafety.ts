@@ -3,6 +3,8 @@ import { CancellationError, type CancellationToken } from './contracts.js';
 
 export const JEV_SHELL_SAFETY_MODEL = 'typesafe/jev-1.14';
 const SAFE_THRESHOLD = 0.85;
+/** Bound the Jev decision request so a stalled endpoint cannot hang a run_shell tool call indefinitely. */
+export const JEV_SHELL_SAFETY_TIMEOUT_MS = 30_000;
 
 interface JevDecisionResponse {
 	id?: string;
@@ -28,11 +30,16 @@ function describeJevDecision(safe: boolean, choice: string | undefined, risk: st
 }
 
 /** Ask Jev to classify a shell command. Errors and uncertain answers fail closed. */
-export async function checkShellCommandSafety(command: string, cwd: string, token: CancellationToken, apiKey = process.env.CUSTOM_LLM_TOKEN, fetcher: typeof fetch = fetch, taskContext = ''): Promise<{ safe: boolean; detail: string; responseId?: string; responseModel?: string; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }> {
+export async function checkShellCommandSafety(command: string, cwd: string, token: CancellationToken, apiKey = process.env.CUSTOM_LLM_TOKEN, fetcher: typeof fetch = fetch, taskContext = '', timeoutMs = JEV_SHELL_SAFETY_TIMEOUT_MS): Promise<{ safe: boolean; detail: string; responseId?: string; responseModel?: string; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }> {
 	if (!apiKey) { throw new Error('Configure the model API token in Settings to enable Jev shell safety checks.'); }
 	if (token.isCancellationRequested) { throw new CancellationError(); }
 	const controller = new AbortController();
 	const subscription = token.onCancellationRequested(() => controller.abort());
+	// Bound the decision request so a stalled endpoint cannot leave run_shell (and the chat
+	// window) stuck on 'Working…' indefinitely. Hitting the deadline is a check failure, not
+	// a cancellation, so callers can fall back to the chat approval prompt.
+	let timedOut = false;
+	const timeout = timeoutMs > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : undefined;
 	try {
 		const response = await fetcher('https://openrouter.ai/api/alpha/decisions', {
 			method: 'POST',
@@ -86,9 +93,11 @@ export async function checkShellCommandSafety(command: string, cwd: string, toke
 			usage: { inputTokens: payload.usage?.input_tokens, outputTokens: payload.usage?.output_tokens, totalTokens: payload.usage ? (payload.usage.input_tokens ?? 0) + (payload.usage.output_tokens ?? 0) : undefined },
 		};
 	} catch (error) {
+		if (timedOut && !token.isCancellationRequested) { throw new Error(`Jev shell safety check timed out after ${Math.round(timeoutMs / 1000)}s waiting for a decision.`); }
 		if (token.isCancellationRequested || error instanceof Error && error.name === 'AbortError') { throw new CancellationError(); }
 		throw error;
 	} finally {
+		if (timeout) { clearTimeout(timeout); }
 		subscription.dispose();
 	}
 }

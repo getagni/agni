@@ -47,3 +47,16 @@ test('run_shell asks for permission on unsafe Jev decisions and executes only af
 	const second = await tools.invoke(invocation, CancellationToken.None);
 	assert.match(second.content[0]?.kind === 'text' ? second.content[0].value : '', /approved/);
 });
+
+test('run_shell falls back to the chat approval prompt when Jev cannot answer', { skip: process.platform === 'win32' || !existsSync('/bin/bash') }, async () => {
+	let prompted = '';
+	let observation: IModelDecisionObservation | undefined;
+	const tools = createTools(tmpdir(), false, () => {}, true, false,
+		async () => { throw new Error('Jev shell safety check timed out after 30s waiting for a decision.'); },
+		() => false,
+		(command, detail) => { prompted = `${command}: ${detail}`; });
+	const result = await tools.invoke({ callId: 'jev-timeout', toolId: CORE_AGENT_RUN_SHELL_TOOL_ID, parameters: { command: 'printf jevdown' }, context: { sessionResource: Resource.from({ scheme: 'core-agent', path: '/test' }), recordModelDecision: (record: IModelDecisionObservation) => { observation = record; } } }, CancellationToken.None);
+	assert.equal(result.content[0]?.kind === 'text' ? result.content[0].value : '', 'SHELL_APPROVAL_REQUIRED: Stop here and wait for the user.');
+	assert.match(prompted, /printf jevdown.*could not finish its safety review.*timed out/);
+	assert.match(observation?.error ?? '', /timed out/);
+});
