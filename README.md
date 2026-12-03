@@ -138,9 +138,11 @@ the [changelog](CHANGELOG.md) for release notes.
 
 ## License
 
-Agni started as a VS Code fork. The repository retains that history, and the
-original VS Code source is present only in past commits. The source code for
-the current Agni project was written for Agni.
+Agni started as a VS Code fork, but eventually all of that code was put away 
+to start a new Tauri-based desktop app. The repository retains that history, 
+and the original VS Code source is present only in past commits. 
+
+The source code for the current Agni project was written entirely from scratch.
 
 Copyright (C) 2026 Agni. Agni releases its source code under the GNU Affero
 General Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE.txt](LICENSE.txt).
