@@ -97,6 +97,10 @@ npm run desktop:build
 
 `prepare:px0` builds upstream px0 pinned to `02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0` into `.build/core-agent-desktop/px0`. Alternatively supply `PX0_BINARY=/absolute/path/to/px0` when building. File search is bundled from the desktop package's `@vscode/ripgrep` dependency (a standalone ripgrep binary distributor). `npm run dev` rebuilds the frontend and service, then runs the Tauri development app.
 
+If `npm ci` fails while looking up the ripgrep release, run
+`node desktop/scripts/cache-ripgrep.mjs` before retrying. It downloads and
+verifies the pinned Apple Silicon archive.
+
 The pinned px0 build applies [px0-embedded.patch](./px0-embedded.patch) to its web startup code. If supplying your own `PX0_BINARY`, build it with that patch to get the compact pane layout.
 
 ## Rebuild a macOS release
