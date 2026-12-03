@@ -25,7 +25,7 @@ fn safe_endpoint(value: &str) -> Option<tauri::Url> {
 }
 
 fn stored_model(data: &Path) -> Option<StoredModel> {
-	let has_launch_config = ["AGNI_LLM_URL", "AGNI_LLM_KEY", "CUSTOM_LLM_URL", "CUSTOM_LLM_TOKEN"].iter()
+	let has_launch_config = ["AGNI_LLM_URL", "AGNI_LLM_KEY"].iter()
 		.any(|name| std::env::var(name).is_ok_and(|value| !value.trim().is_empty()));
 	if has_launch_config { return None; }
 	let settings = std::fs::File::open(data.join("sessions.json")).ok()?;

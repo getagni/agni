@@ -36,6 +36,7 @@ function modelProfile(source: NodeJS.ProcessEnv): ModelProfile | undefined {
 	catch { return undefined; }
 }
 const inheritedModel = modelProfile(process.env);
+// Keep retired credentials out of child processes even if a launcher still exports them.
 delete process.env.CUSTOM_LLM_URL;
 delete process.env.CUSTOM_LLM_TOKEN;
 function setActiveModel(profile?: ModelProfile): void {

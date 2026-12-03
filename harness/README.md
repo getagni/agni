@@ -19,9 +19,8 @@ Set `AGNI_LLM_URL` to your provider’s full Chat Completions URL and
 `AGNI_LLM_KEY` to the key for that endpoint. Use `AGNI_LLM_MODEL` for an
 optional default model and `--model` to select one for a specific run.
 Export these variables or pass the path to a trusted env file using Node’s
-`--env-file` option. The legacy `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` pair
-is also supported when the new pair is unset. Remote model URLs require HTTPS.
-HTTP is allowed on loopback addresses for local development.
+`--env-file` option. Remote model URLs require HTTPS. HTTP is allowed on
+loopback addresses for local development. See the [OpenRouter example](../README.md#cli).
 
 The CLI runs one turn and stops at an approval question. Use the desktop app
 to approve an action interactively. In unattended `--autopilot` runs, a shell

@@ -50,7 +50,9 @@ CORE_AGENT_WORKSPACE="$PWD" \
   "desktop/src-tauri/target/release/bundle/macos/Agni.app/Contents/MacOS/core-agent-desktop"
 ```
 
-Set `AGNI_LLM_URL` and `AGNI_LLM_KEY` together. `AGNI_LLM_MODEL` sets the initial model for a new configuration. The legacy `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` pair also works. For Grafana, provide `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, and `AGENTO11Y_AUTH_TENANT_ID` together, with optional `OTEL_EXPORTER_OTLP_ENDPOINT` settings. Finder launches use Settings or the trusted project’s configuration. To opt into Jev shell review, set the separate OpenRouter key `AGNI_JEV_API_KEY` in the launching environment. OpenRouter receives commands, workspace paths, and excerpts of task text. The optional [account service](../web/README.md) requires an explicit `AGNI_ACCOUNT_ORIGIN`.
+Set `AGNI_LLM_URL` to the provider’s full Chat Completions URL and `AGNI_LLM_KEY` to a key from that provider. See the [OpenRouter example](../README.md#cli). `AGNI_LLM_MODEL` sets the initial model for a new configuration. Finder launches use Settings or the trusted project’s configuration.
+
+For Grafana, provide `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, and `AGENTO11Y_AUTH_TENANT_ID` together, with optional `OTEL_EXPORTER_OTLP_ENDPOINT` settings. To opt into Jev shell review, set the separate OpenRouter key `AGNI_JEV_API_KEY` in the launching environment. OpenRouter receives commands, workspace paths, and excerpts of task text. The optional [account service](../web/README.md) requires an explicit `AGNI_ACCOUNT_ORIGIN`.
 
 Web search and page reading are off by default in the desktop app. Turn on
 **Enable web search** in Settings, then enter a Firecrawl API key if Cloud

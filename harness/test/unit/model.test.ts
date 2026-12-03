@@ -6,10 +6,10 @@ import { sendChatRequest } from '../../src/model.js';
 
 test('a terminal SSE chunk completes without waiting for the body cancellation handshake', async () => {
 	const previousFetch = globalThis.fetch;
-	const previousUrl = process.env.CUSTOM_LLM_URL;
-	const previousToken = process.env.CUSTOM_LLM_TOKEN;
-	process.env.CUSTOM_LLM_URL = 'https://model.example/chat';
-	process.env.CUSTOM_LLM_TOKEN = 'test-token';
+	const previousUrl = process.env.AGNI_LLM_URL;
+	const previousToken = process.env.AGNI_LLM_KEY;
+	process.env.AGNI_LLM_URL = 'https://model.example/chat';
+	process.env.AGNI_LLM_KEY = 'test-token';
 	globalThis.fetch = async () => new Response(new ReadableStream<Uint8Array>({
 		start(controller) {
 			controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content: 'finished' }, finish_reason: 'stop' }] })}\n\n`));
@@ -23,17 +23,17 @@ test('a terminal SSE chunk completes without waiting for the body cancellation h
 		assert.deepEqual(parts, [{ type: 'text', value: 'finished' }]);
 	} finally {
 		globalThis.fetch = previousFetch;
-		if (previousUrl === undefined) { delete process.env.CUSTOM_LLM_URL; } else { process.env.CUSTOM_LLM_URL = previousUrl; }
-		if (previousToken === undefined) { delete process.env.CUSTOM_LLM_TOKEN; } else { process.env.CUSTOM_LLM_TOKEN = previousToken; }
+		if (previousUrl === undefined) { delete process.env.AGNI_LLM_URL; } else { process.env.AGNI_LLM_URL = previousUrl; }
+		if (previousToken === undefined) { delete process.env.AGNI_LLM_KEY; } else { process.env.AGNI_LLM_KEY = previousToken; }
 	}
 });
 
 test('a [DONE] sentinel without a trailing newline completes an open SSE stream', async () => {
 	const previousFetch = globalThis.fetch;
-	const previousUrl = process.env.CUSTOM_LLM_URL;
-	const previousToken = process.env.CUSTOM_LLM_TOKEN;
-	process.env.CUSTOM_LLM_URL = 'https://model.example/chat';
-	process.env.CUSTOM_LLM_TOKEN = 'test-token';
+	const previousUrl = process.env.AGNI_LLM_URL;
+	const previousToken = process.env.AGNI_LLM_KEY;
+	process.env.AGNI_LLM_URL = 'https://model.example/chat';
+	process.env.AGNI_LLM_KEY = 'test-token';
 	globalThis.fetch = async () => new Response(new ReadableStream<Uint8Array>({
 		start(controller) { controller.enqueue(new TextEncoder().encode('data: [DONE]')); },
 		cancel() { return new Promise<void>(() => {}); },
@@ -45,18 +45,18 @@ test('a [DONE] sentinel without a trailing newline completes an open SSE stream'
 		assert.deepEqual(parts, []);
 	} finally {
 		globalThis.fetch = previousFetch;
-		if (previousUrl === undefined) { delete process.env.CUSTOM_LLM_URL; } else { process.env.CUSTOM_LLM_URL = previousUrl; }
-		if (previousToken === undefined) { delete process.env.CUSTOM_LLM_TOKEN; } else { process.env.CUSTOM_LLM_TOKEN = previousToken; }
+		if (previousUrl === undefined) { delete process.env.AGNI_LLM_URL; } else { process.env.AGNI_LLM_URL = previousUrl; }
+		if (previousToken === undefined) { delete process.env.AGNI_LLM_KEY; } else { process.env.AGNI_LLM_KEY = previousToken; }
 	}
 });
 
 test('a transient model connection failure is retried before the response starts', async () => {
 	const previousFetch = globalThis.fetch;
-	const previousUrl = process.env.CUSTOM_LLM_URL;
-	const previousToken = process.env.CUSTOM_LLM_TOKEN;
+	const previousUrl = process.env.AGNI_LLM_URL;
+	const previousToken = process.env.AGNI_LLM_KEY;
 	let attempts = 0;
-	process.env.CUSTOM_LLM_URL = 'https://model.example/chat';
-	process.env.CUSTOM_LLM_TOKEN = 'test-token';
+	process.env.AGNI_LLM_URL = 'https://model.example/chat';
+	process.env.AGNI_LLM_KEY = 'test-token';
 	globalThis.fetch = async () => {
 		attempts++;
 		if (attempts === 1) { throw new TypeError('fetch failed'); }
@@ -70,7 +70,7 @@ test('a transient model connection failure is retried before the response starts
 		assert.deepEqual(parts, [{ type: 'text', value: 'recovered' }]);
 	} finally {
 		globalThis.fetch = previousFetch;
-		if (previousUrl === undefined) { delete process.env.CUSTOM_LLM_URL; } else { process.env.CUSTOM_LLM_URL = previousUrl; }
-		if (previousToken === undefined) { delete process.env.CUSTOM_LLM_TOKEN; } else { process.env.CUSTOM_LLM_TOKEN = previousToken; }
+		if (previousUrl === undefined) { delete process.env.AGNI_LLM_URL; } else { process.env.AGNI_LLM_URL = previousUrl; }
+		if (previousToken === undefined) { delete process.env.AGNI_LLM_KEY; } else { process.env.AGNI_LLM_KEY = previousToken; }
 	}
 });

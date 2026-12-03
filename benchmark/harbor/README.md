@@ -96,30 +96,44 @@ The adapter passes Harbor's instruction and task workdir to `core-agent` with `-
 
 ## Verified tasks 2–25
 
-Set `HARBOR_PYTHON` to the path to the Python interpreter in your Harbor environment. From the repository root, run the command below. It pins the dataset digest and harness tarball checksum, records the selected task IDs under `jobs/`, and starts two trials at a time. If the job already has `config.json`, the same command invokes `harbor jobs resume`; Harbor keeps completed trial results and runs only missing trials. Keep the pinned tarball at `/private/tmp/core-agent-harness-0.1.0.tgz` for resume.
+Set `HARBOR_PYTHON` to the Python interpreter in your Harbor environment and
+`HARBOR_PACKAGE` to the tarball built from this checkout. Run the command below
+from the repository root. It verifies the dataset digest, records the package
+checksum and selected task IDs under `jobs/`, and runs two trials at a time.
+Each package checksum gets its own job name. Pass the same tarball at the same
+path to resume the job and keep its completed trials.
 
 ```sh
-"$HARBOR_PYTHON" benchmark/harbor/run_verified_2_25.py
+HARBOR_PACKAGE=/tmp/core-agent-harness-0.1.0.tgz
+"$HARBOR_PYTHON" benchmark/harbor/run_verified_2_25.py --package "$HARBOR_PACKAGE"
 ```
 
-Progress is saved in `jobs/core-agent-verified-2-25/result.json` and each trial directory's `result.json`. A completed trial can contain an exception, so check both `exception_info` and the verifier reward when reviewing results. The script loads model credentials from the ignored `.env.local` into the Harbor host process without putting them in its job config.
+Progress is saved in `result.json` at the job path printed by the runner and in
+each trial directory. A completed trial can contain an exception, so check both
+`exception_info` and the verifier reward. The script loads model credentials
+from the ignored `.env.local` into the Harbor host process.
 
 ## Complete the 500 tasks in small batches
 
-`verified_manifest.json` pins the full 500-task order and every task digest. Use one position range per Harbor job (10 positions is a reasonable starting size), with one concurrent trial on an ARM Mac. The runner omits tasks that already have a selected graded result, verifies the live dataset against the manifest, and uses a stable job name for resuming an interrupted batch. It also checks the pinned harness tarball checksum and forwards the model and Grafana environment from `.env.local`.
+`verified_manifest.json` pins the full 500-task order and every task digest. Use one position range per Harbor job (10 positions is a reasonable starting size), with one concurrent trial on an ARM Mac. The runner omits tasks that already have a selected graded result, verifies the live dataset against the manifest, and records the harness package checksum so the same batch can resume with the same build. It forwards the model and Grafana environment from `.env.local`.
+
+Use a fresh Git worktree when evaluating a different harness build so its
+`jobs/` selection and aggregate contain results for a single build.
 
 ```sh
 HARBOR_PYTHON=/path/to/harbor-environment/bin/python
+HARBOR_PACKAGE=/tmp/core-agent-harness-0.1.0.tgz
 "$HARBOR_PYTHON" benchmark/harbor/verified_results.py plan --size 10
-"$HARBOR_PYTHON" benchmark/harbor/run_verified_batch.py 1 10
+"$HARBOR_PYTHON" benchmark/harbor/run_verified_batch.py 1 10 --package "$HARBOR_PACKAGE"
 ```
 
 Repeat with `11 20`, `21 30`, and so on through `491 500`. Running the same range again calls `harbor jobs resume` and keeps completed trials. Harbor's default resume reruns cancelled trials; a setup error needs an explicit `--filter-error-type AgentSetupTimeoutError` on `harbor jobs resume --job-path jobs/<job-name>` if it should be retried. Review failures before retrying them, since a genuine agent failure is part of the score. Do not count install-only runs as graded results.
 
-After a job runs, select its graded trials and refresh the combined report:
+After a job runs, set `JOB_NAME` to its printed directory name. Select its
+graded trials and refresh the combined report:
 
 ```sh
-"$HARBOR_PYTHON" benchmark/harbor/verified_results.py add-job core-agent-verified-batch-001-010
+"$HARBOR_PYTHON" benchmark/harbor/verified_results.py add-job "$JOB_NAME"
 "$HARBOR_PYTHON" benchmark/harbor/verified_results.py report
 ```
 

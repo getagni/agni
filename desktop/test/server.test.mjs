@@ -113,7 +113,7 @@ test('trusted project model credentials load after restart and clear on switch',
 	t.after(() => rm(first, { recursive: true, force: true }));
 	t.after(() => rm(second, { recursive: true, force: true }));
 	const endpoint = 'http://127.0.0.1:12345/chat';
-	await writeFile(join(first, '.env.local'), `export CUSTOM_LLM_URL=${endpoint}\nexport CUSTOM_LLM_TOKEN=project-secret\n`);
+	await writeFile(join(first, '.env.local'), `export AGNI_LLM_URL=${endpoint}\nexport AGNI_LLM_KEY=project-secret\n`);
 	let app = await launch(first, endpoint, false, false);
 	t.after(() => app.child.kill());
 	assert.equal((await app.api('/state')).settings.configured, false);

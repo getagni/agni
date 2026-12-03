@@ -38,10 +38,7 @@ export function isCustomLlmDebugEnabled(): boolean {
 }
 
 export function readAgniModelEnv(source: NodeJS.ProcessEnv = process.env): { url: string | undefined; token: string | undefined } {
-	const url = source.AGNI_LLM_URL?.trim();
-	const token = source.AGNI_LLM_KEY?.trim();
-	if (url || token) { return { url, token }; }
-	return { url: source.CUSTOM_LLM_URL?.trim(), token: source.CUSTOM_LLM_TOKEN?.trim() };
+	return { url: source.AGNI_LLM_URL?.trim(), token: source.AGNI_LLM_KEY?.trim() };
 }
 
 /** Only send credentials over HTTPS, with HTTP available for local development. */

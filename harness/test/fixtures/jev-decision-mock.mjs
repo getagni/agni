@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
 const fetchFixture = globalThis.fetch;
-const fixtureOrigin = new URL(process.env.CUSTOM_LLM_URL).origin;
+const fixtureOrigin = new URL(process.env.AGNI_LLM_URL).origin;
 
 globalThis.fetch = (input, options) => {
 	const url = new URL(input instanceof Request ? input.url : input);

@@ -7,7 +7,7 @@ The desktop puts the conversation next to a file tree and Git diff powered by
 [px0](https://github.com/px0-ai/px0). The desktop and CLI share the same harness,
 so the code you read here is the code that runs your tasks.
 
-![Agni desktop with a Read Only composer and a small JavaScript change in the px0 diff pane](.github/assets/desktop-preview.png)
+![Agni answering a question about a JavaScript project alongside the source file in light-mode px0](.github/assets/desktop-preview.png)
 
 ## Try Agni
 
@@ -18,7 +18,9 @@ for downloads, or [build from source](desktop/README.md#build-from-source).
 
 1. Open a small project you’re comfortable experimenting in.
 2. Select **Connect model**. Choose a provider or enter a custom endpoint, add
-   your API key and model ID, then test the connection and save.
+   a key from that provider and a model ID, then test the connection and save.
+   The **OpenRouter** preset fills in the URL for you. Get your key from the
+   [OpenRouter dashboard](https://openrouter.ai/settings/keys).
 3. Choose **Read Only** and ask, “Where does this project start, and which files should I read first?”
 
 ### CLI
@@ -34,11 +36,21 @@ npm run build -w @core-agent/harness
 cp .env.example .env.local
 ```
 
-Fill in `.env.local` with your provider’s settings. The file is ignored by Git.
+Fill in `.env.local` with your provider’s settings. Agni sends requests to the
+full OpenAI-compatible Chat Completions URL in `AGNI_LLM_URL`, including the
+`/chat/completions` path. Set `AGNI_LLM_KEY` to an API key issued by the same
+provider. Use HTTPS for remote endpoints. The file is ignored by Git.
 
-- `AGNI_LLM_URL` is the full Chat Completions URL. The example uses OpenRouter.
-- `AGNI_LLM_KEY` is the API key for that URL.
-- `AGNI_LLM_MODEL` is an optional default model ID. Use `--model` to override it.
+For OpenRouter, replace `your-openrouter-key` with a key from the
+[OpenRouter dashboard](https://openrouter.ai/settings/keys).
+
+```dotenv
+AGNI_LLM_URL=https://openrouter.ai/api/v1/chat/completions
+AGNI_LLM_KEY=your-openrouter-key
+AGNI_LLM_MODEL=z-ai/glm-5.3
+```
+
+`AGNI_LLM_MODEL` is optional. Use `--model` to pick a different model for one run.
 
 ```sh
 node --env-file=.env.local harness/dist/cli.js \
@@ -47,8 +59,7 @@ node --env-file=.env.local harness/dist/cli.js \
 
 You can also export the variables in your shell and run the same command without
 `--env-file`. Models with function calling can use Agni’s tools. Your provider
-controls billing, and one task can make several model requests. Earlier builds
-used `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN`, which still work as a pair.
+controls billing, and one task can make several model requests.
 
 See the [CLI guide](harness/README.md) and [desktop guide](desktop/README.md)
 for configuration and feature details.
@@ -74,8 +85,10 @@ and decides what happens when it asks to use one. Agni’s implementation is in
    results to the model. The [mission controller](harness/src/harness/coreAgentMissionController.ts)
    checks whether an edit has verification evidence before treating the task as complete.
 
+![A prompt asking Agni to review a retry-policy change alongside the Git diff in light-mode px0](.github/assets/desktop-diff.png)
+
 You can follow that loop without a provider account. The
-[fragmented-stream integration test](harness/test/cli.test.mjs#L97) runs the CLI
+[fragmented-stream integration test](harness/test/cli.test.mjs#L100) runs the CLI
 against a local HTTP server. The mock model asks to read a file, the CLI runs the
 tool, and the test checks the messages sent on the next model request. Run it
 after building the harness:
