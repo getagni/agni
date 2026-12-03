@@ -100,6 +100,29 @@ node --test --test-name-pattern='fragmented SSE tool call' harness/test/cli.test
 If you’re exploring a design question, open a [GitHub issue](https://github.com/getagni/agni/issues/new/choose)
 with the behavior you’re tracing and the part of the code you’re looking at.
 
+## SWE-bench Verified
+
+In October 2026, an early Agni harness using GLM-5.2 resolved **351 of 500 tasks
+(70.2%)** in Harbor 0.24.0, with one attempt per task. The maintainer-reported
+API spend was **about $165** (about **$0.33 per task**).
+[Harness revision](https://github.com/getagni/agni/tree/704ea904179d62ee457cf1b85c0773bfe6ca1547/harness) ·
+[Harbor setup](benchmark/harbor/README.md)
+
+SWE-bench Verified gives an agent a real GitHub issue and a checkout from before
+the fix. The agent produces a patch, and tests check whether it fixes the issue
+and preserves existing behavior. The benchmark covers 500 human-reviewed tasks.
+[Benchmark methodology](https://openai.com/index/introducing-swe-bench-verified/)
+
+In SWE-bench’s Bash Only run, **mini-SWE-agent 2.0.0 with Claude Opus 4.6**
+resolved **75.6%** at **$275.76 for 500 tasks** (about **$0.55 per task**).
+[Official leaderboard data](https://github.com/SWE-bench/swe-bench.github.io/blob/193160a463a435d05cf44a1fa9dc5eac832113c3/data/leaderboards.json)
+
+In Vals AI’s September 2026 results, **mini-SWE-agent** reached **97.0% at $1.29
+per task** with Claude Opus 5 and **96.4% at $0.10 per task** with DeepSeek V4 Pro
+0813. **Claude Code with Opus 4.8** reached **85.8% at $0.67 per task**. These
+runs used different combinations of models, harnesses, and settings.
+[Vals AI results and methodology](https://www.vals.ai/benchmarks/swebench)
+
 ## Contributing and support
 
 Looking for a first contribution? Browse the [open issues](https://github.com/getagni/agni/issues?q=is%3Aissue+is%3Aopen)
