@@ -11,6 +11,7 @@ let tracerProvider: TracerProvider | undefined;
 let meterProvider: MeterProvider | undefined;
 let tracer: Tracer | undefined;
 let phaseDuration: Histogram | undefined;
+let captureExceptionDetails = false;
 const conversationIdleTimeoutMs = 30 * 60 * 1000;
 const conversationSpans = new Map<string, { span: Span; lastActivityAt: number }>();
 
@@ -18,6 +19,7 @@ export function initializeCoreAgentTracing(
 	endpoint: string | undefined,
 	headers: Record<string, string>,
 	logWarning: (message: string, error?: unknown) => void,
+	captureContent = false,
 ): void {
 	if (!endpoint || tracerProvider) {
 		return;
@@ -37,6 +39,7 @@ export function initializeCoreAgentTracing(
 		tracer = nextTracerProvider.getTracer(CORE_AGENT_AGENTO11Y_AGENT_NAME, CORE_AGENT_AGENTO11Y_AGENT_VERSION);
 		phaseDuration = nextMeterProvider.getMeter(CORE_AGENT_AGENTO11Y_AGENT_NAME, CORE_AGENT_AGENTO11Y_AGENT_VERSION)
 			.createHistogram('core_agent.phase.duration', { description: 'Duration of Core Agent harness phases', unit: 'ms' });
+		captureExceptionDetails = captureContent;
 	} catch (error) {
 		logWarning('[CoreAgent][otel] Failed to initialize OpenTelemetry SDK', error);
 	}
@@ -57,8 +60,8 @@ export async function withCoreAgentSpan<T>(
 	try {
 		return await operation(span);
 	} catch (error) {
-		span.recordException(error instanceof Error ? error : String(error));
-		span.setStatus({ code: SpanStatusCode.ERROR, message: error instanceof Error ? error.message : String(error) });
+		if (captureExceptionDetails) { span.recordException(error instanceof Error ? error : String(error)); }
+		span.setStatus({ code: SpanStatusCode.ERROR, message: captureExceptionDetails ? (error instanceof Error ? error.message : String(error)) : undefined });
 		throw error;
 	} finally {
 		phaseDuration?.record(performance.now() - startedAt, attributes);
@@ -105,6 +108,7 @@ export async function shutdownCoreAgentTracing(): Promise<void> {
 	meterProvider = undefined;
 	tracer = undefined;
 	phaseDuration = undefined;
+	captureExceptionDetails = false;
 	await Promise.all([currentTracerProvider?.shutdown(), currentMeterProvider?.shutdown()]);
 }
 

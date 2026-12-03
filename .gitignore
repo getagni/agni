@@ -6,6 +6,8 @@ dist/
 .env.*
 !.env.example
 !.env.local.example
+/.firebaserc
+/web/public/firebase-config.js
 .build/
 .core-agent-desktop/
 /.agents/

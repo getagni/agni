@@ -29,6 +29,7 @@ export interface ICoreAgentAgento11yEnv {
 	readonly token: string;
 	readonly otlpEndpoint?: string;
 	readonly otlpHeaders?: string;
+	readonly captureContent: boolean;
 }
 
 export interface IAgento11yMessagePart {
@@ -152,6 +153,7 @@ export function parseAgento11yEnv(source: Record<string, string | undefined>): I
 		token,
 		otlpEndpoint: source['OTEL_EXPORTER_OTLP_ENDPOINT']?.trim() || undefined,
 		otlpHeaders: source['OTEL_EXPORTER_OTLP_HEADERS']?.trim() || undefined,
+		captureContent: /^(1|true|yes)$/i.test(source['AGENTO11Y_CAPTURE_CONTENT']?.trim() || ''),
 	};
 }
 
@@ -296,11 +298,11 @@ async function createSdkClient(logService: Pick<Logger, 'info' | 'warn'>): Promi
 		return undefined;
 	}
 	try {
-		initializeCoreAgentTracing(parsed.otlpEndpoint, parseOtlpHeaders(parsed.otlpHeaders), (message, error) => logService.warn(message, error));
+		initializeCoreAgentTracing(parsed.otlpEndpoint, parseOtlpHeaders(parsed.otlpHeaders), (message, error) => logService.warn(message, error), parsed.captureContent);
 		const exporter = new GenerationHttpExporter(parsed, logService);
 		const otlp = createOtlpExporters(parsed, logService);
 		logService.info('[CoreAgent][agento11y] client initialized');
-		return new DirectAgento11yClient(exporter, otlp, logService);
+		return new DirectAgento11yClient(exporter, otlp, logService, parsed.captureContent);
 	} catch (err) {
 		logService.warn('[CoreAgent][agento11y] Failed to initialize Agent Observability client', err);
 		return undefined;
@@ -317,6 +319,7 @@ class DirectAgento11yClient implements ISdkClient {
 		private readonly exporter: GenerationHttpExporter,
 		private readonly otlp: IOtlpExporters | undefined,
 		private readonly logService: Pick<Logger, 'info' | 'warn'>,
+		private readonly captureContent: boolean,
 	) { }
 
 	startStreamingGeneration(start: Record<string, unknown>): ISdkRecorder {
@@ -408,7 +411,7 @@ class DirectAgento11yClient implements ISdkClient {
 			kind: 3,
 			startTime: dateToHrTime(startedAt),
 			endTime: dateToHrTime(completedAt),
-			status: generation['callError'] ? { code: 2, message: String(generation['callError']) } : { code: 1 },
+			status: generation['callError'] ? { code: 2, message: this.captureContent ? String(generation['callError']) : undefined } : { code: 1 },
 			attributes: {
 				'gen_ai.operation.name': String(generation['operationName'] ?? 'streamText'),
 				'gen_ai.provider.name': String(((generation['model'] as { provider?: string } | undefined)?.provider) ?? 'openai'),
@@ -623,7 +626,7 @@ class GenerationHttpExporter implements GenerationExporter {
 	) { }
 
 	async exportGenerations(request: ExportGenerationsRequest): Promise<ExportGenerationsResponse> {
-		const payload = { generations: request.generations.map(generation => mapGenerationToProtoJSON(generation as unknown as Record<string, unknown>)) };
+		const payload = { generations: request.generations.map(generation => mapGenerationToProtoJSON(generation as unknown as Record<string, unknown>, this.env.captureContent)) };
 		await this.postJson(`${trimSlash(this.env.endpoint)}/api/v1/generations:export`, payload, this.ingestHeaders());
 		return {
 			results: request.generations.map(generation => ({
@@ -634,7 +637,7 @@ class GenerationHttpExporter implements GenerationExporter {
 	}
 
 	async exportWorkflowSteps(request: ExportWorkflowStepsRequest): Promise<ExportWorkflowStepsResponse> {
-		const payload = { workflow_steps: request.workflowSteps.map(step => mapWorkflowStepToProtoJSON(step as unknown as Record<string, unknown>)) };
+		const payload = { workflow_steps: request.workflowSteps.map(step => mapWorkflowStepToProtoJSON(step as unknown as Record<string, unknown>, this.env.captureContent)) };
 		await this.postJson(`${trimSlash(this.env.endpoint)}/api/v1/workflow-steps:export`, payload, this.ingestHeaders());
 		return {
 			results: request.workflowSteps.map(step => ({
@@ -867,7 +870,7 @@ function toBasicAuth(tenantId: string, token: string): string {
 	return `Basic ${btoa(binary)}`;
 }
 
-function mapGenerationToProtoJSON(generation: Record<string, unknown>): Record<string, unknown> {
+function mapGenerationToProtoJSON(generation: Record<string, unknown>, captureContent: boolean): Record<string, unknown> {
 	const model = (generation['model'] ?? {}) as { provider?: string; name?: string };
 	const usage = generation['usage'] as { inputTokens?: number; outputTokens?: number; totalTokens?: number; cacheReadInputTokens?: number; cacheWriteInputTokens?: number; reasoningTokens?: number } | undefined;
 	const startedAt = generation['startedAt'] instanceof Date ? generation['startedAt'].toISOString() : generation['startedAt'];
@@ -875,7 +878,7 @@ function mapGenerationToProtoJSON(generation: Record<string, unknown>): Record<s
 	return {
 		id: generation['id'] ?? '',
 		conversation_id: generation['conversationId'] ?? '',
-		conversation_title: generation['conversationTitle'] ?? '',
+		conversation_title: captureContent ? generation['conversationTitle'] ?? '' : '',
 		operation_name: generation['operationName'] ?? '',
 		mode: generation['mode'] === 'STREAM' ? 'GENERATION_MODE_STREAM' : 'GENERATION_MODE_SYNC',
 		trace_id: generation['traceId'] ?? '',
@@ -883,9 +886,9 @@ function mapGenerationToProtoJSON(generation: Record<string, unknown>): Record<s
 		model: { provider: model.provider ?? '', name: model.name ?? '' },
 		response_id: generation['responseId'] ?? '',
 		response_model: generation['responseModel'] ?? '',
-		system_prompt: generation['systemPrompt'] ?? '',
-		input: ((generation['input'] as IAgento11yMessage[] | undefined) ?? []).map(mapMessageToProtoJSON),
-		output: ((generation['output'] as IAgento11yMessage[] | undefined) ?? []).map(mapMessageToProtoJSON),
+		system_prompt: captureContent ? generation['systemPrompt'] ?? '' : '',
+		input: captureContent ? ((generation['input'] as IAgento11yMessage[] | undefined) ?? []).map(mapMessageToProtoJSON) : [],
+		output: captureContent ? ((generation['output'] as IAgento11yMessage[] | undefined) ?? []).map(mapMessageToProtoJSON) : [],
 		usage: usage ? {
 			input_tokens: String(usage.inputTokens ?? 0),
 			output_tokens: String(usage.outputTokens ?? 0),
@@ -899,14 +902,14 @@ function mapGenerationToProtoJSON(generation: Record<string, unknown>): Record<s
 		completed_at: completedAt,
 		tags: generation['tags'] ?? {},
 		metadata: generation['metadata'] ?? {},
-		call_error: generation['callError'] ?? '',
+		call_error: captureContent ? generation['callError'] ?? '' : generation['callError'] ? 'Generation failed' : '',
 		agent_name: generation['agentName'] ?? '',
 		agent_version: generation['agentVersion'] ?? '',
 		parent_generation_ids: generation['parentGenerationIds'] ?? [],
 	};
 }
 
-function mapWorkflowStepToProtoJSON(step: Record<string, unknown>): Record<string, unknown> {
+function mapWorkflowStepToProtoJSON(step: Record<string, unknown>, captureContent: boolean): Record<string, unknown> {
 	const startedAt = step['startedAt'] instanceof Date ? step['startedAt'].toISOString() : step['startedAt'];
 	const completedAt = step['completedAt'] instanceof Date ? step['completedAt'].toISOString() : step['completedAt'];
 	return {
@@ -914,9 +917,9 @@ function mapWorkflowStepToProtoJSON(step: Record<string, unknown>): Record<strin
 		conversation_id: step['conversationId'] ?? '',
 		step_name: step['stepName'] ?? '',
 		framework: step['framework'] ?? '',
-		input_state: step['inputState'] ?? {},
-		output_state: step['outputState'] ?? {},
-		error: step['error'] ?? '',
+		input_state: captureContent ? step['inputState'] ?? {} : {},
+		output_state: captureContent ? step['outputState'] ?? {} : {},
+		error: captureContent ? step['error'] ?? '' : step['error'] ? 'Workflow step failed' : '',
 		tags: step['tags'] ?? {},
 		linked_generation_ids: step['linkedGenerationIds'] ?? [],
 		parent_step_ids: step['parentStepIds'] ?? [],

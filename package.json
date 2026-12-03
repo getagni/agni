@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
+  "repository": "https://github.com/getagni/agni.git",
+  "homepage": "https://github.com/getagni/agni#readme",
+  "bugs": "https://github.com/getagni/agni/issues",
   "workspaces": [
     "harness",
     "desktop",
     "functions"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "build": "npm run build -w @core-agent/harness && npm run build -w core-agent-desktop && npm run build -w @agni/oauth-functions",

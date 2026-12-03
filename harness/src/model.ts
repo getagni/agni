@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. */
 import { CancellationToken, AgentMessage, ResponsePart } from './contracts.js';
+import { readAgniModelEnv, validateCoreAgentEndpoint } from './environment.js';
 import { CORE_AGENT_DEFAULT_PROVIDER_ORDER, resolveCoreAgentRequestProfile } from './coreAgentProviderProfiles.js';
 import { applySseToolCallsFromDataLine, authorizationHeader, buildChatCompletionsRequestBody, extractPartsFromChatCompletionJson, extractPartsFromSseDataLine, openAiToolCallsToChatParts, OpenAiStreamingToolCallAccumulator, toOpenAiMessages, type ICoreAgentLanguageModelRequestOptions } from './openAiChatCompletions.js';
 
@@ -19,9 +20,9 @@ interface CompletionMetadata {
 }
 
 export async function sendChatRequest(model: string, messages: AgentMessage[], options: ICoreAgentLanguageModelRequestOptions, token: CancellationToken): Promise<ICoreAgentModelResponse> {
-	const url = process.env.CUSTOM_LLM_URL;
-	const key = process.env.CUSTOM_LLM_TOKEN;
-	if (!url || !key) { throw new Error('Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN before running core-agent.'); }
+	const { url, token: key } = readAgniModelEnv();
+	if (!url || !key) { throw new Error('Set AGNI_LLM_URL and AGNI_LLM_KEY before running Agni.'); }
+	const endpoint = validateCoreAgentEndpoint(url);
 	const metadata: { responseId?: string; responseModel?: string; usage?: ICoreAgentModelResult['usage'] } = {};
 	const captureMetadata = (body: string) => {
 		const value = JSON.parse(body) as CompletionMetadata;
@@ -38,7 +39,7 @@ export async function sendChatRequest(model: string, messages: AgentMessage[], o
 		const delays = [500, 1000];
 		for (let attempt = 0; ; attempt++) {
 			try {
-				return await fetch(url!, { method: 'POST', headers: authorizationHeader(key!), body: JSON.stringify({ ...JSON.parse(buildChatCompletionsRequestBody(model, toOpenAiMessages(messages), true, options, resolveCoreAgentRequestProfile(model, CORE_AGENT_DEFAULT_PROVIDER_ORDER))), stream_options: { include_usage: true } }), signal: controller.signal });
+				return await fetch(endpoint, { method: 'POST', headers: authorizationHeader(key!), body: JSON.stringify({ ...JSON.parse(buildChatCompletionsRequestBody(model, toOpenAiMessages(messages), true, options, resolveCoreAgentRequestProfile(model, CORE_AGENT_DEFAULT_PROVIDER_ORDER))), stream_options: { include_usage: true } }), signal: controller.signal, redirect: 'error' });
 			} catch (error) {
 				if (controller.signal.aborted || attempt >= delays.length) {
 					if (controller.signal.aborted) { throw error; }

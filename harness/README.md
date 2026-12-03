@@ -1,9 +1,8 @@
-# Agni for px0
+# Agni CLI and harness
 
-A standalone Node CLI and library built from the AgniHarness loop.
-px0 handles code navigation and review; Agni handles model requests and tools.
-No VS Code window, extension host, Electron, native addon, or background indexer starts.
-All runtime source and host contracts live in this package; no editor checkout is needed.
+Agni runs as a standalone Node CLI and library. This package contains the model
+transport, tool implementations, and loop shared by the CLI and desktop app.
+You can also use the CLI with px0 for file navigation and diff review.
 
 ## Build and run
 
@@ -16,37 +15,42 @@ npm run build --prefix harness
 node harness/dist/cli.js --help
 ```
 
-Set `CUSTOM_LLM_URL` to the complete Chat Completions endpoint and
-`CUSTOM_LLM_TOKEN` to its token, as with the existing harness. The default model,
-GLM provider preferences, and reasoning settings are retained. Override the model
-with `--model`. Credentials come from the process environment; the CLI does not
-search for or load `.env` files.
+Set `AGNI_LLM_URL` to your provider’s full Chat Completions URL and
+`AGNI_LLM_KEY` to the key for that endpoint. Use `AGNI_LLM_MODEL` for an
+optional default model and `--model` to select one for a specific run.
+Export these variables or pass the path to a trusted env file using Node’s
+`--env-file` option. The legacy `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` pair
+is also supported when the new pair is unset. Remote model URLs require HTTPS.
+HTTP is allowed on loopback addresses for local development.
 
-Every `run_shell` command is gated immediately before execution by Jev 1.14 on
-OpenRouter (`typesafe/jev-1.14`). Jev uses the existing `CUSTOM_LLM_TOKEN` as
-its OpenRouter bearer token; no second credential setting is needed. The configured
-token must be accepted by OpenRouter for Jev requests.
-Each Jev decision is exported as a child generation in the same Agent Observability
-conversation, with provider/model, the safety classification, and token usage when
-OpenRouter returns it. Generation content follows the configured Agento11y capture
-mode.
-Jev receives the command, working directory/workspace root, and up to 2,000
-characters of the current task request as context. It classifies the command as
-`safe` or `unsafe`; Agni executes only a `safe` result with at least 0.85
-probability. Task context helps explain the command's purpose but does not
-override its actual effects. Jev also selects a typed risk category, which is
-shown as the reason in any shell approval question; Jev does not generate free
-text explanations.
-Uncertain decisions and Jev/API failures block execution. This decision gate is
-an additional safeguard, not a substitute for command isolation or review.
+The CLI runs one turn and stops at an approval question. Use the desktop app
+to approve an action interactively. In unattended `--autopilot` runs, a shell
+command stays blocked when review is unavailable or uncertain.
+
+Set `AGNI_JEV_API_KEY` to a separate OpenRouter key to opt into automatic shell
+review by Jev (`typesafe/jev-1.14`). OpenRouter receives the command, workspace
+path, and up to 2,000 characters of task context. A review can take up to 30
+seconds. A `safe` decision must reach 85% confidence for automatic execution.
+Other decisions fall back to an approval question in interactive runs. When
+Grafana Agent Observability is configured, the decision can appear as a child
+generation in the same conversation.
 
 ```sh
-node harness/dist/cli.js --cwd /path/to/repo --prompt 'Explain the request lifecycle'
+node --env-file=.env.local harness/dist/cli.js --cwd /path/to/repo --read-only --prompt 'Explain the request lifecycle'
 ```
 
-Node 22 or newer and `rg` on PATH are required. The generated `dist/` directory is
+Node 22.15.0 or later and `rg` on PATH are required. The generated `dist/` directory is
 self-contained; copy the whole directory to run it without this repository or
 `node_modules`. Keep all generated chunks together.
+
+You can also build and install a local tarball. Run these commands from the
+repository root after building the harness.
+
+```sh
+npm pack -w @core-agent/harness
+npm install --global ./core-agent-harness-0.1.0.tgz
+agni --help
+```
 
 ## px0
 

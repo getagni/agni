@@ -4,8 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 
-export const CUSTOM_LLM_URL_ENV = 'CUSTOM_LLM_URL';
-export const CUSTOM_LLM_TOKEN_ENV = 'CUSTOM_LLM_TOKEN';
 export const CUSTOM_LLM_DEBUG_ENV = 'CUSTOM_LLM_DEBUG';
 
 /** Default model id when the endpoint does not require a specific deployment name. */
@@ -28,7 +26,7 @@ export function resolveCoreAgentApiModelId(modelId: string, _profileId: string):
 
 
 export function hasCustomLlmCredentials(): boolean {
-	const { url, token } = readCustomLlmEnv();
+	const { url, token } = readAgniModelEnv();
 	return !!(url && token);
 }
 
@@ -39,7 +37,20 @@ export function isCustomLlmDebugEnabled(): boolean {
 	return readEnvFlag(CUSTOM_LLM_DEBUG_ENV);
 }
 
-export function readCustomLlmEnv(): { url: string | undefined; token: string | undefined } {
-	return { url: process.env.CUSTOM_LLM_URL?.trim(), token: process.env.CUSTOM_LLM_TOKEN?.trim() };
+export function readAgniModelEnv(source: NodeJS.ProcessEnv = process.env): { url: string | undefined; token: string | undefined } {
+	const url = source.AGNI_LLM_URL?.trim();
+	const token = source.AGNI_LLM_KEY?.trim();
+	if (url || token) { return { url, token }; }
+	return { url: source.CUSTOM_LLM_URL?.trim(), token: source.CUSTOM_LLM_TOKEN?.trim() };
+}
+
+/** Only send credentials over HTTPS, with HTTP available for local development. */
+export function validateCoreAgentEndpoint(value: string): URL {
+	const endpoint = new URL(value);
+	const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+	if ((endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && loopback)) || endpoint.username || endpoint.password || endpoint.hash) {
+		throw new Error('Use an HTTPS endpoint or an HTTP loopback address for local development. Keep credentials out of the URL.');
+	}
+	return endpoint;
 }
 function readEnvFlag(name: string): boolean { return /^(1|true|yes)$/i.test(process.env[name]?.trim() || ''); }

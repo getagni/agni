@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from dotenv import dotenv_values
+from model_env import model_environment
 from harbor.registry.client.package import PackageDatasetClient
 
 
@@ -26,16 +27,17 @@ async def main() -> None:
 		raise SystemExit("Pinned harness tarball is missing or has a different checksum")
 
 	secrets = dotenv_values(ROOT / ".env.local")
-	if not secrets.get("CUSTOM_LLM_URL") or not secrets.get("CUSTOM_LLM_TOKEN"):
-		raise SystemExit("CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN must be set in .env.local")
+	try:
+		model_env = model_environment(secrets.get)
+	except ValueError as error:
+		raise SystemExit(str(error)) from error
 
 	job_dir = ROOT / "jobs" / JOB_NAME
 	env = os.environ.copy()
-	env["CUSTOM_LLM_URL"] = str(secrets["CUSTOM_LLM_URL"])
-	env["CUSTOM_LLM_TOKEN"] = str(secrets["CUSTOM_LLM_TOKEN"])
+	env.update(model_env)
 	for key in (
 		"AGENTO11Y_ENDPOINT", "AGENTO11Y_PROTOCOL", "AGENTO11Y_AUTH_MODE",
-		"AGENTO11Y_AUTH_TENANT_ID", "AGENTO11Y_AUTH_TOKEN",
+		"AGENTO11Y_AUTH_TENANT_ID", "AGENTO11Y_AUTH_TOKEN", "AGENTO11Y_CAPTURE_CONTENT", "AGNI_JEV_API_KEY",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS",
 	):
 		if secrets.get(key):

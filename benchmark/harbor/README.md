@@ -61,7 +61,7 @@ PYTHONPATH=benchmark/harbor DOCKER_DEFAULT_PLATFORM=linux/amd64 harbor run \
 
 For a full run, use a distinct job name and remove `--n-tasks 1`. Keep
 `--n-concurrent 1` on an ARM Mac and while another benchmark is using the same
-machine; raise it only when resource capacity permits. `CUSTOM_LLM_URL` must be
+machine; raise it only when resource capacity permits. `AGNI_LLM_URL` must be
 the complete OpenAI-compatible chat completions URL. Credentials are read by
 the Harbor host process from `.env.local`; do not pass them via `--ae`, which
 persists agent environment values in the Harbor job configuration. The adapter
@@ -88,7 +88,7 @@ submission.
 
 ## Graded run
 
-Set `CUSTOM_LLM_URL` to the complete OpenAI-compatible chat completions URL and `CUSTOM_LLM_TOKEN` in the **Harbor host process environment**. The adapter passes them only to the agent execution. Avoid `--ae CUSTOM_LLM_TOKEN=...` because Harbor records its job configuration. Then repeat the command above without `--install-only`, using a new job name.
+Set `AGNI_LLM_URL` to the complete OpenAI-compatible chat completions URL and `AGNI_LLM_KEY` in the **Harbor host process environment**. The adapter passes them only to the agent execution. Avoid `--ae AGNI_LLM_KEY=...` because Harbor records its job configuration. Then repeat the command above without `--install-only`, using a new job name.
 
 To export this run to Grafana Agent Observability, also provide `AGENTO11Y_ENDPOINT`, `AGENTO11Y_PROTOCOL`, `AGENTO11Y_AUTH_MODE`, `AGENTO11Y_AUTH_TENANT_ID`, `AGENTO11Y_AUTH_TOKEN`, `OTEL_EXPORTER_OTLP_ENDPOINT`, and `OTEL_EXPORTER_OTLP_HEADERS` in the Harbor host process environment. The adapter forwards them only to agent execution; do not pass tokens or OTLP headers with Harbor `--ae`, which persists them in the job config. The batch runner below reads these values from the ignored `.env.local`.
 
@@ -96,10 +96,10 @@ The adapter passes Harbor's instruction and task workdir to `core-agent` with `-
 
 ## Verified tasks 2–25
 
-From the repository root, run `benchmark/harbor/run_verified_2_25.py` with Harbor's Python interpreter. It pins the dataset digest and harness tarball checksum, records the selected task IDs under `jobs/`, and starts two trials at a time. If the job already has `config.json`, the same command invokes `harbor jobs resume`; Harbor keeps completed trial results and runs only missing trials. Keep the pinned tarball at `/private/tmp/core-agent-harness-0.1.0.tgz` for resume.
+Set `HARBOR_PYTHON` to the path to the Python interpreter in your Harbor environment. From the repository root, run the command below. It pins the dataset digest and harness tarball checksum, records the selected task IDs under `jobs/`, and starts two trials at a time. If the job already has `config.json`, the same command invokes `harbor jobs resume`; Harbor keeps completed trial results and runs only missing trials. Keep the pinned tarball at `/private/tmp/core-agent-harness-0.1.0.tgz` for resume.
 
 ```sh
-/Users/annanayagarwal/.local/share/uv/tools/harbor/bin/python benchmark/harbor/run_verified_2_25.py
+"$HARBOR_PYTHON" benchmark/harbor/run_verified_2_25.py
 ```
 
 Progress is saved in `jobs/core-agent-verified-2-25/result.json` and each trial directory's `result.json`. A completed trial can contain an exception, so check both `exception_info` and the verifier reward when reviewing results. The script loads model credentials from the ignored `.env.local` into the Harbor host process without putting them in its job config.
@@ -109,9 +109,9 @@ Progress is saved in `jobs/core-agent-verified-2-25/result.json` and each trial 
 `verified_manifest.json` pins the full 500-task order and every task digest. Use one position range per Harbor job (10 positions is a reasonable starting size), with one concurrent trial on an ARM Mac. The runner omits tasks that already have a selected graded result, verifies the live dataset against the manifest, and uses a stable job name for resuming an interrupted batch. It also checks the pinned harness tarball checksum and forwards the model and Grafana environment from `.env.local`.
 
 ```sh
-HARBOR_PYTHON=/Users/annanayagarwal/.local/share/uv/tools/harbor/bin/python
-$HARBOR_PYTHON benchmark/harbor/verified_results.py plan --size 10
-$HARBOR_PYTHON benchmark/harbor/run_verified_batch.py 1 10
+HARBOR_PYTHON=/path/to/harbor-environment/bin/python
+"$HARBOR_PYTHON" benchmark/harbor/verified_results.py plan --size 10
+"$HARBOR_PYTHON" benchmark/harbor/run_verified_batch.py 1 10
 ```
 
 Repeat with `11 20`, `21 30`, and so on through `491 500`. Running the same range again calls `harbor jobs resume` and keeps completed trials. Harbor's default resume reruns cancelled trials; a setup error needs an explicit `--filter-error-type AgentSetupTimeoutError` on `harbor jobs resume --job-path jobs/<job-name>` if it should be retried. Review failures before retrying them, since a genuine agent failure is part of the score. Do not count install-only runs as graded results.
@@ -119,8 +119,8 @@ Repeat with `11 20`, `21 30`, and so on through `491 500`. Running the same rang
 After a job runs, select its graded trials and refresh the combined report:
 
 ```sh
-$HARBOR_PYTHON benchmark/harbor/verified_results.py add-job core-agent-verified-batch-001-010
-$HARBOR_PYTHON benchmark/harbor/verified_results.py report
+"$HARBOR_PYTHON" benchmark/harbor/verified_results.py add-job core-agent-verified-batch-001-010
+"$HARBOR_PYTHON" benchmark/harbor/verified_results.py report
 ```
 
 The selected-trial ledger is `jobs/verified-selected-trials.json`; the 500-row report is `jobs/verified-aggregate.json`. Both are local and ignored by Git. Each selected trial records the source job, trial, model, Harbor version, task digest, reward, and timeout setting. The report rejects a changed dataset or task digest and refuses to silently replace an already selected task. An exception or missing verifier reward remains ungraded until reviewed and rerun. A verifier reward of zero is a valid graded failure and counts in the denominator. The report shows coverage separately from the success rate; report a full-benchmark score only once all 500 tasks are graded under a declared configuration.

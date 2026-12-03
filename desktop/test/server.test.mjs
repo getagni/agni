@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +12,9 @@ const px0 = process.env.PX0_BINARY;
 const token = 'test-desktop-secret';
 async function waitFor(predicate) { for (let i = 0; i < 150; i++) { const result = await predicate(); if (result) { return result; } await new Promise(resolve => setTimeout(resolve, 30)); } throw new Error('Timed out'); }
 async function launch(dir, endpoint, inheritTelemetry = true, inheritModel = true) {
-	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_|FIRECRAWL_)/.test(key)));
+	const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(AGNI_LLM_|AGNI_JEV_API_KEY$|AGNI_ACCOUNT_ORIGIN$|CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_|FIRECRAWL_)/.test(key)));
 	const telemetry = inheritTelemetry ? { AGENTO11Y_ENDPOINT: new URL(endpoint).origin, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test', OTEL_EXPORTER_OTLP_ENDPOINT: new URL(endpoint).origin } : {};
-	const modelEnvironment = inheritModel ? { CUSTOM_LLM_URL: endpoint, CUSTOM_LLM_TOKEN: 'test' } : {};
+	const modelEnvironment = inheritModel ? { AGNI_LLM_URL: endpoint, AGNI_LLM_KEY: 'test' } : {};
 	const child = spawn(process.env.CORE_AGENT_TEST_NODE || process.execPath, [runtime], { env: { ...clean, CORE_AGENT_DATA_DIR: dir, CORE_AGENT_DESKTOP_TOKEN: token, CORE_AGENT_PX0: px0 || '/missing-px0', CORE_AGENT_PARENT_PIPE: '1', ...modelEnvironment, ...telemetry }, stdio: ['pipe', 'pipe', 'pipe'] });
 	let stderr = ''; child.stderr.on('data', data => { stderr += data; });
 	const done = new Promise(resolve => child.on('exit', resolve));
@@ -90,7 +90,7 @@ test('desktop persists real harness conversations, tools, cancellation, and isol
 	for (const path of ['/api/v1/workflow-steps:export', '/v1/traces', '/v1/metrics']) { assert.ok(exports.some(item => item.path === path), path); }
 });
 
-test('opening a project loads its Grafana configuration and clears it on switch', { timeout: 10000 }, async t => {
+test('trusting a project loads its Grafana configuration and clears it on switch', { timeout: 10000 }, async t => {
 	const first = await mkdtemp(join(tmpdir(), 'core-desktop-grafana-'));
 	const second = await mkdtemp(join(tmpdir(), 'core-desktop-other-'));
 	t.after(() => rm(first, { recursive: true, force: true }));
@@ -99,13 +99,15 @@ test('opening a project loads its Grafana configuration and clears it on switch'
 	const app = await launch(first, 'http://127.0.0.1:12345/chat', false);
 	t.after(() => app.child.kill());
 	await app.api('/workspace', { path: first });
+	assert.equal((await app.api('/state')).settings.telemetry, false);
+	await app.api('/workspace/trust', { path: await realpath(first), trusted: true });
 	assert.equal((await app.api('/state')).settings.telemetry, true);
 	await app.api('/workspace', { path: second });
 	assert.equal((await app.api('/state')).settings.telemetry, false);
 	await app.stop();
 });
 
-test('project model credentials load from .env.local after restart and clear on switch', { timeout: 10000 }, async t => {
+test('trusted project model credentials load after restart and clear on switch', { timeout: 10000 }, async t => {
 	const first = await mkdtemp(join(tmpdir(), 'core-desktop-model-a-'));
 	const second = await mkdtemp(join(tmpdir(), 'core-desktop-model-b-'));
 	t.after(() => rm(first, { recursive: true, force: true }));
@@ -116,6 +118,8 @@ test('project model credentials load from .env.local after restart and clear on 
 	t.after(() => app.child.kill());
 	assert.equal((await app.api('/state')).settings.configured, false);
 	await app.api('/workspace', { path: first });
+	assert.equal((await app.api('/state')).settings.configured, false);
+	await app.api('/workspace/trust', { path: await realpath(first), trusted: true });
 	assert.equal((await app.api('/state')).settings.configured, true);
 	await app.stop();
 	assert.doesNotMatch(await readFile(join(first, 'sessions.json'), 'utf8'), /project-secret/);
@@ -230,8 +234,8 @@ test('web search setting persists and controls the tools offered to the agent', 
 	await waitFor(async () => (await app.api('/state')).settings.webSearchStatus === 'error');
 	const unavailable = await send('Search once more');
 	assert.ok(!unavailable.tools.some(tool => tool.function.name === 'web_search'));
-	await writeFile(join(dir, '.env.local'), 'FIRECRAWL_API_KEY=test-firecrawl-key\n');
-	await app.api('/workspace', { path: dir });
+	await writeFile(join(dir, '.env.local'), `FIRECRAWL_API_URL=${firecrawlUrl}\nFIRECRAWL_API_KEY=test-firecrawl-key\n`);
+	await app.api('/workspace/trust', { path: await realpath(dir), trusted: true });
 	await waitFor(async () => (await app.api('/state')).settings.webSearchStatus === 'ready');
 	const restored = await send('Search after project configuration');
 	assert.ok(restored.tools.some(tool => tool.function.name === 'web_search'));
@@ -247,9 +251,113 @@ test('unreadable optional telemetry file does not block opening a project', { ti
 	const app = await launch(dir, 'http://127.0.0.1:12345/chat', false);
 	t.after(() => app.child.kill());
 	await app.api('/workspace', { path: dir });
+	await app.api('/workspace/trust', { path: await realpath(dir), trusted: true });
 	const state = await app.api('/state');
 	assert.equal(state.workspace, await realpath(dir));
 	assert.equal(state.settings.telemetry, false);
+	await app.stop();
+});
+
+test('untrusted projects start Read Only and shell approvals are typed and single-use', { timeout: 15000 }, async t => {
+	const dir = await mkdtemp(join(tmpdir(), 'agni-shell-approval-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	execFileSync('git', ['init', '-q'], { cwd: dir });
+	await writeFile(join(dir, 'existing.txt'), 'Existing local work');
+	const command = 'printf "%s" "${AGNI_LLM_KEY-unset}" > approved.txt';
+	let call = 0;
+	const model = createServer(async (request, response) => {
+		let body = '';
+		for await (const chunk of request) { body += chunk; }
+		const { model, messages } = JSON.parse(body);
+		const finished = messages.at(-1)?.role === 'tool' && messages.at(-1).content.startsWith('Exit code: 0');
+		const message = model === 'openai/gpt-4o' || finished ? { content: 'Done.' } : {
+			tool_calls: [{ id: `run-${++call}`, type: 'function', function: { name: 'run_shell', arguments: JSON.stringify({ command }) } }],
+		};
+		response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const app = await launch(dir, `http://127.0.0.1:${model.address().port}/chat`, false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const task = await app.api('/tasks', {});
+	assert.equal((await app.api('/state')).tasks[0].readOnly, true);
+	const sendPath = `/tasks/${task.id}/send`;
+	await assert.rejects(() => app.api(sendPath, { prompt: 'Run the check.', readOnly: false }), /Trust this project/);
+	await app.api('/workspace/trust', { path: await realpath(dir), trusted: true });
+	await assert.rejects(() => app.api(sendPath, { prompt: 'Run the check.', readOnly: false }), /uncommitted changes/);
+	const agent = { readOnly: false, allowDirty: true };
+	await app.api(sendPath, { prompt: 'Run the check.', ...agent });
+	const pending = () => waitFor(async () => (await app.api('/state')).tasks[0].messages.findLast(message => message.shellApproval && !message.answered));
+	const first = await pending();
+	await assert.rejects(() => app.api(sendPath, { prompt: 'Run this exact command once', questionId: first.id, ...agent }), /Choose whether to approve/);
+	await assert.rejects(() => readFile(join(dir, 'approved.txt')), { code: 'ENOENT' });
+	await app.api(sendPath, { prompt: 'Approved', questionId: first.id, shellApproved: true, ...agent });
+	await waitFor(async () => (await app.api('/state')).tasks[0].status !== 'running');
+	assert.equal(await readFile(join(dir, 'approved.txt'), 'utf8'), 'unset');
+	await assert.rejects(() => app.api(sendPath, { prompt: 'Approved again', questionId: first.id, shellApproved: true, ...agent }), /already been answered/);
+	await app.api(sendPath, { prompt: 'Run the check again.', ...agent });
+	assert.notEqual((await pending()).id, first.id);
+	await app.stop();
+});
+
+test('the desktop composer preserves rejected drafts and recovers its event stream', { skip: !process.env.AGNI_UI_TESTS, timeout: 25000 }, async t => {
+	const { chromium } = await import('playwright-core');
+	const dir = await mkdtemp(join(tmpdir(), 'agni-browser-test-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	let modelCalls = 0;
+	const model = createServer(async (req, res) => {
+		let body = '';
+		for await (const chunk of req) { body += chunk; }
+		if (req.headers.authorization !== 'Bearer browser-test-key') { res.writeHead(401).end('{}'); return; }
+		const value = JSON.parse(body);
+		modelCalls++;
+		if (value.stream) { return; }
+		res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }));
+	});
+	await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+	t.after(() => { model.closeAllConnections(); model.close(); });
+	const endpoint = `http://127.0.0.1:${model.address().port}/chat`;
+	const app = await launch(dir, endpoint, false, false);
+	t.after(() => app.child.kill());
+	await app.api('/workspace', { path: dir });
+	const browser = await chromium.launch({ channel: 'chrome' });
+	t.after(() => browser.close());
+	const page = await browser.newPage();
+	await page.route('https://api.github.com/**', route => route.abort());
+	await page.route('**/events', route => route.abort());
+	await page.goto(`${app.url}/#${token}`);
+	await page.getByText('Connection lost · Reconnecting').waitFor();
+	await page.unroute('**/events');
+	await page.getByText('Connect a model to send messages').waitFor();
+	assert.equal(modelCalls, 0);
+	assert.equal(await page.locator('#mode').inputValue(), 'read');
+	assert.ok(await page.locator('#mode option[value="agent"]').isDisabled());
+	await page.getByRole('button', { name: 'Connect model' }).click();
+	await page.locator('#endpoint').fill(endpoint);
+	await page.locator('#api-token').fill('invalid-browser-key');
+	await page.getByRole('button', { name: 'Test model connection' }).click();
+	await page.getByText('Model connection failed (HTTP 401)', { exact: false }).waitFor();
+	await page.locator('#api-token').fill('browser-test-key');
+	await page.getByRole('button', { name: 'Test model connection' }).click();
+	await page.getByText('Save to use this setup.', { exact: false }).waitFor();
+	await page.locator('#settings-save').click();
+	await page.locator('#settings-dialog').waitFor({ state: 'hidden' });
+	const sendPath = '**/tasks/*/send';
+	await page.route(sendPath, route => route.fulfill({ status: 400, json: { error: 'Fixture rejected the message' } }));
+	await page.locator('#prompt').fill('Keep this draft');
+	await page.getByRole('button', { name: 'Send message' }).click();
+	await page.getByText('Fixture rejected the message').waitFor();
+	assert.equal(await page.locator('#prompt').inputValue(), 'Keep this draft');
+	assert.equal(await page.getByRole('button', { name: 'Stop task' }).count(), 0);
+	await page.unroute(sendPath);
+	await page.getByRole('button', { name: 'Send message' }).click();
+	await page.getByRole('button', { name: 'Stop task' }).waitFor();
+	await page.locator('#prompt').press('Enter');
+	assert.ok(await page.getByRole('button', { name: 'Stop task' }).isVisible());
+	await page.getByRole('button', { name: 'Stop task' }).click();
+	await page.getByText('Stopped · Send a message to continue').waitFor();
+	await browser.close();
 	await app.stop();
 });
 

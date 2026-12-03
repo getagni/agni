@@ -1,14 +1,9 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js';
-import { getAuth, createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js';
+import { getAuth, createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js';
 
-const firebaseApp = initializeApp({
-	apiKey: 'AIzaSyBxupf-TS0ebfsPsfBP27SYdiE06EoIa1Y',
-	authDomain: 'agni-web-app.firebaseapp.com',
-	projectId: 'agni-web-app',
-	storageBucket: 'agni-web-app.firebasestorage.app',
-	messagingSenderId: '427476733159',
-	appId: '1:427476733159:web:42ed56d103c7a2537d2642'
-});
+import { firebaseConfig, sourceUrl } from './firebase-config.js';
+
+const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const login = document.querySelector('#login');
 const profile = document.querySelector('#profile');
@@ -23,6 +18,7 @@ const authorizationRequest = {
 };
 const hasAuthorizationRequest = !!(authorizationRequest.redirectUri && authorizationRequest.state && authorizationRequest.codeChallenge && authorizationRequest.codeChallengeMethod === 'S256');
 let createAccount = false;
+if (typeof sourceUrl === 'string' && /^https:\/\//i.test(sourceUrl)) { document.querySelector('#account-source').href = sourceUrl; }
 
 document.querySelector('#create-account').addEventListener('click', event => {
 	createAccount = !createAccount;
@@ -41,6 +37,22 @@ document.querySelector('#login-form').addEventListener('submit', async event => 
 	} catch (cause) {
 		error.textContent = cause.code === 'auth/operation-not-allowed' ? 'Email and password sign-in is not enabled for this Firebase project yet.' : cause.message;
 	}
+});
+document.querySelector('#reset-password').addEventListener('click', async event => {
+	const button = event.currentTarget;
+	const email = document.querySelector('#email');
+	const status = document.querySelector('#reset-status');
+	if (!email.value.trim() || !email.checkValidity()) {
+		status.textContent = 'Enter your email to request a password reset.';
+		email.focus();
+		return;
+	}
+	button.disabled = true;
+	try { await sendPasswordResetEmail(auth, email.value.trim()); }
+	catch (cause) {
+		if (cause.code !== 'auth/user-not-found') { status.textContent = 'A reset could not be requested. Try again later.'; return; }
+	} finally { button.disabled = false; }
+	status.textContent = 'If an account exists for this address, you’ll receive a reset email.';
 });
 document.querySelector('#sign-out').addEventListener('click', () => signOut(auth));
 document.querySelector('#cancel-authorize').addEventListener('click', () => location.assign('/'));

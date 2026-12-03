@@ -16,13 +16,13 @@ let previousReview = '';
 let previousMessages = '';
 let previousQuestion = '';
 let submitting = false;
+let reconnecting = false;
 type UploadedImage = { mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'; data: string };
 let attachedImages: UploadedImage[] = [];
 const drafts = new Map<string, string>();
 // Messages we've shown optimistically but the server hasn't confirmed yet. Keyed by task id so a stale
 // event-stream update (e.g. the empty task broadcast from /tasks) can't wipe the user's message before the
 // /send broadcast lands. Cleared once the server's state contains the message.
-const pendingUserMessages = new Map<string, string>();
 const expandedProjects = new Set<string>();
 let selectedModel = '';
 let sidebarHidden = localStorage.getItem('core-agent-sidebar-hidden') === 'true';
@@ -40,7 +40,18 @@ const lastUpdateCheckKey = 'core-agent-last-update-check';
 const dismissedUpdateKey = 'core-agent-dismissed-update';
 async function api<T = Record<string, string>>(path: string, data?: object): Promise<T> {
 	const response = await fetch(connection.endpoint + path, { method: data ? 'POST' : 'GET', headers: { 'x-core-agent-token': connection.token, 'content-type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
-	const result = await response.json(); if (!response.ok) { throw new Error(result.error || `Request failed (${response.status})`); } return result;
+	const result = await response.json();
+	if (!response.ok) { throw Object.assign(new Error(result.error || `Request failed (${response.status})`), { code: result.code }); }
+	return result;
+}
+async function sendTaskMessage(taskId: string, message: object): Promise<void> {
+	const path = `/tasks/${taskId}/send`;
+	try { await api(path, message); }
+	catch (cause) {
+		if (!(cause instanceof Error) || !('code' in cause) || cause.code !== 'DIRTY_PROJECT') { throw cause; }
+		if (!window.confirm('This project has uncommitted changes. Allow Agent mode to work in this project for this turn?')) { throw cause; }
+		await api(path, { ...message, allowDirty: true });
+	}
 }
 function error(value: unknown): void { element('error').textContent = value instanceof Error ? value.message : String(value); }
 function stableVersion(value: string): number[] | undefined {
@@ -76,7 +87,7 @@ async function checkForUpdates(): Promise<void> {
 				return;
 			}
 		}
-		const response = await fetch('https://api.github.com/repos/annanay25/vscode/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
+		const response = await fetch('https://api.github.com/repos/getagni/agni/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
 		if (!response.ok) { throw new Error(response.status === 404 ? 'No published releases found.' : `GitHub returned ${response.status}.`); }
 		const release = await response.json() as { tag_name?: unknown };
 		const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
@@ -137,25 +148,6 @@ async function installUpdate(): Promise<void> {
 	}
 }
 function current(): Task | undefined { return state?.tasks.find(task => task.id === selected); }
-// Re-apply any optimistic user message the server hasn't confirmed yet, so a stale event-stream update
-// (e.g. the empty task broadcast from /tasks) can't make the just-sent message vanish. Drops an entry
-// once the server's state actually contains that message. Returns true if the displayed state changed.
-function reconcilePending(): boolean {
-	if (!pendingUserMessages.size) { return false; }
-	let changed = false;
-	for (const [taskId, text] of pendingUserMessages) {
-		const task = state.tasks.find(item => item.id === taskId);
-		if (!task) { continue; }
-		if (task.messages.some(message => message.role === 'user' && message.text === text)) {
-			pendingUserMessages.delete(taskId); // server confirmed it — stop guarding.
-			continue;
-		}
-		task.messages.push({ id: crypto.randomUUID(), role: 'user', text });
-		if (task.status === 'idle') { task.status = 'running'; }
-		changed = true;
-	}
-	return changed;
-}
 function modelChoice(): string { return element<HTMLSelectElement>('model-select').value || selectedModel || state.settings.model; }
 function renderContextWindowRows(overrides: Record<string, number>): void {
 	const container = element('context-window-rows');
@@ -268,7 +260,7 @@ async function selectProject(path: string, taskId = ''): Promise<void> {
 		selected = taskId || state.tasks.find(task => task.cwd === path)?.id || '';
 		prompt.value = drafts.get(selected) || '';
 		selectedModel = current()?.model || state.settings.model;
-		element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent';
+		element<HTMLSelectElement>('mode').value = current()?.readOnly === false ? 'agent' : 'read';
 		element('error').textContent = '';
 		render();
 	} catch (cause) { error(cause); }
@@ -286,6 +278,12 @@ async function reorderProjects(dragged: string, before: string | ''): Promise<vo
 }
 function render(): void {
 	const task = current();
+	const mode = element<HTMLSelectElement>('mode');
+	mode.options[1].disabled = !state.workspaceTrusted;
+	if (!state.workspaceTrusted) { mode.value = 'read'; }
+	const trust = element<HTMLButtonElement>('workspace-trust');
+	trust.disabled = !state.workspace || task?.status === 'running';
+	trust.textContent = state.workspaceTrusted ? 'Remove project trust' : 'Trust this project';
 	element('project').textContent = state.workspace.split('/').pop() || 'No project open';
 	element('project').title = state.workspace;
 	element('task-title').textContent = task?.title || 'New task';
@@ -298,11 +296,24 @@ function render(): void {
 	modelSelect.disabled = task?.status === 'running';
 	element('sidebar').hidden = sidebarHidden; element('show-sidebar').hidden = !sidebarHidden;
 	element('connection-dot').classList.toggle('connected', state.settings.configured);
-	element('tasks').replaceChildren(...state.projects.map(path => {
+	const taskNav = element('tasks');
+	const focusedNav = document.activeElement instanceof HTMLElement && taskNav.contains(document.activeElement) ? document.activeElement.dataset.navItem : undefined;
+	taskNav.replaceChildren(...state.projects.map(path => {
 		const group = document.createElement('details'); group.className = 'project-group'; group.open = expandedProjects.has(path) || path === state.workspace;
 		group.ontoggle = () => { if (group.open) { expandedProjects.add(path); } else { expandedProjects.delete(path); } };
 		const heading = document.createElement('summary');
-		const project = document.createElement('button'); project.type = 'button'; project.className = `project ${path === state.workspace ? 'active' : ''}`; project.textContent = path.split('/').pop() || path; project.title = path;
+		const project = document.createElement('button'); project.type = 'button'; project.className = `project ${path === state.workspace ? 'active' : ''}`; project.textContent = path.split('/').pop() || path; project.title = `${path}\nOption + Up or Down to reorder`;
+		project.dataset.navItem = `project:${path}`;
+		project.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+		project.onkeydown = event => {
+			if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) { return; }
+			const index = state.projects.indexOf(path);
+			const target = index + (event.key === 'ArrowUp' ? -1 : 1);
+			if (target < 0 || target >= state.projects.length) { return; }
+			event.preventDefault();
+			const remaining = state.projects.filter(item => item !== path);
+			void reorderProjects(path, remaining[target] || '');
+		};
 		project.draggable = true;
 		project.ondragstart = event => { event.dataTransfer?.setData('text/plain', path); if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; } draggingProject = path; project.classList.add('dragging'); };
 		project.ondragend = () => { draggingProject = ''; clearDropIndicators(); project.classList.remove('dragging'); };
@@ -334,10 +345,12 @@ function render(): void {
 		project.onclick = event => { event.preventDefault(); void selectProject(path); }; heading.append(project); group.append(heading);
 		for (const item of state.tasks.filter(task => task.cwd === path)) {
 			const button = document.createElement('button'); button.className = `task ${item.id === selected ? 'active' : ''} ${item.status}`; button.textContent = item.title; button.title = `${item.title}\n${item.cwd}`;
+			button.dataset.navItem = `task:${item.id}`;
 			button.onclick = () => void selectProject(path, item.id); group.append(button);
 		}
 		return group;
 	}));
+	if (focusedNav) { [...taskNav.querySelectorAll<HTMLButtonElement>('button')].find(button => button.dataset.navItem === focusedNav)?.focus({ preventScroll: true }); }
 	const contentKey = JSON.stringify([selected, task?.messages, task?.status]);
 	if (contentKey !== previousMessages) {
 		const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 100;
@@ -375,9 +388,23 @@ function render(): void {
 	}
 	const running = task?.status === 'running';
 	const awaitingAnswer = task?.messages.some(message => message.role === 'questions' && !message.answered);
-	element('send').textContent = running ? '■' : '↑'; element('send').setAttribute('aria-label', running ? 'Stop task' : 'Send message');
-	element('send').title = running ? 'Stop task' : 'Send message';
-	element('status').textContent = running ? (task.activity || 'Agni is working locally') : awaitingAnswer ? 'Waiting for your answer' : task?.status === 'stopped' ? 'Stopped · Send a message to continue' : state.settings.webSearchEnabled && state.settings.webSearchStatus === 'error' ? 'Web search unavailable · Check Settings' : 'Runs locally on your machine';
+	const send = element<HTMLButtonElement>('send');
+	send.type = running ? 'button' : 'submit';
+	send.disabled = submitting || (!running && (!state.settings.configured || reconnecting));
+	send.textContent = running ? '■' : '↑';
+	send.title = running ? 'Stop task' : 'Send message';
+	send.setAttribute('aria-label', send.title);
+	element('connect-model').hidden = state.settings.configured || running;
+	const status = element('status');
+	let statusText = 'Local tools · Model requests go to your provider';
+	if (reconnecting) { statusText = 'Connection lost · Reconnecting'; }
+	else if (awaitingAnswer) { statusText = 'Waiting for your answer'; }
+	else if (running) { statusText = 'Working with your model provider'; }
+	else if (task?.status === 'stopped') { statusText = 'Stopped · Send a message to continue'; }
+	else if (task?.status === 'error') { statusText = 'Task failed · Review the error and retry'; }
+	else if (!state.settings.configured) { statusText = 'Connect a model to send messages'; }
+	else if (state.settings.webSearchEnabled && state.settings.webSearchStatus === 'error') { statusText = 'Web search unavailable · Check Settings'; }
+	if (status.textContent !== statusText) { status.textContent = statusText; }
 	if (state.reviewUrl !== previousReview) { previousReview = state.reviewUrl; if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } else { element<HTMLIFrameElement>('px0').removeAttribute('src'); } }
 	element('px0').hidden = !state.reviewUrl; element('review-placeholder').hidden = !!state.reviewUrl;
 	const reviewText = element('review-placeholder').querySelector('p'); if (reviewText) { reviewText.textContent = state.reviewError || (state.workspace ? 'Starting px0…' : 'Open a project to browse files and review the agent’s changes.'); }
@@ -415,7 +442,7 @@ function questionForm(task: Task, message: Message): HTMLFormElement {
 		if (values.some(value => !value)) { feedback.textContent = 'Please answer each question.'; return; }
 		submit.disabled = true;
 		try {
-			await api(`/tasks/${task.id}/send`, { prompt: questions.map((question, index) => `${question.question}\n${values[index]}`).join('\n\n'), questionId: message.id, readOnly: task.readOnly });
+			await sendTaskMessage(task.id, { prompt: questions.map((question, index) => `${question.question}\n${values[index]}`).join('\n\n'), questionId: message.id, readOnly: task.readOnly, shellApproved: message.shellApproval ? draft[0].selected.has(0) : undefined });
 			state = await api<DesktopState>('/state'); render();
 		} catch (cause) { feedback.textContent = cause instanceof Error ? cause.message : String(cause); submit.disabled = false; }
 	};
@@ -428,7 +455,7 @@ async function openProject(): Promise<void> {
 			element('error').textContent = '';
 			await api('/workspace', { path });
 			drafts.set(selected, prompt.value); selected = ''; prompt.value = '';
-			state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render();
+			state = await api<DesktopState>('/state'); selectedModel = state.settings.model; element<HTMLSelectElement>('mode').value = 'read'; render();
 		}
 	} catch (cause) { error(cause); }
 }
@@ -453,7 +480,7 @@ element('toggle-review').onclick = () => { element('review').hidden = !element('
 applyTheme(lightTheme);
 element('theme-toggle').onclick = () => applyTheme(!lightTheme);
 element('refresh-review').onclick = () => { if (state.reviewUrl) { element<HTMLIFrameElement>('px0').src = state.reviewUrl; } };
-element('settings').onclick = () => { element('settings-error').textContent = ''; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
+element('settings').onclick = () => { element('settings-error').textContent = ''; element('model-test-status').textContent = ''; element<HTMLInputElement>('remember-model-key').checked = false; element<HTMLSelectElement>('provider-preset').value = Object.keys(providerEndpoints).find(preset => providerEndpoints[preset] === state.settings.endpoint) || 'custom'; element<HTMLInputElement>('endpoint').value = state.settings.endpoint; element<HTMLInputElement>('model').value = state.settings.model; renderContextWindowRows(state.settings.contextWindowOverrides); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('web-search-enabled').checked = state.settings.webSearchEnabled; element<HTMLInputElement>('firecrawl-url').value = state.settings.firecrawlUrl; element<HTMLInputElement>('firecrawl-key').value = ''; element('web-search-status').textContent = state.settings.webSearchStatus === 'ready' ? state.settings.webSearchMessage : state.settings.webSearchStatus === 'error' ? `Connection failed: ${state.settings.webSearchMessage}` : state.settings.webSearchEnabled ? 'Checking Firecrawl connection…' : 'Web search is off.'; element('telemetry').textContent = state.settings.telemetry ? 'Grafana Agent Observability is enabled.' : 'Grafana: set AGENTO11Y environment variables before launching to enable tracing.'; element<HTMLDialogElement>('settings-dialog').showModal(); };
 element('add-context-window').onclick = () => addContextWindowRow();
 const imageInput = element<HTMLInputElement>('image-input');
 function renderImagePreview(): void {
@@ -507,9 +534,68 @@ composer.addEventListener('drop', async event => {
 document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); } });
 document.addEventListener('drop', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); } });
 element('close-settings').onclick = () => element<HTMLDialogElement>('settings-dialog').close();
+element('connect-model').onclick = () => element('settings').click();
+const providerEndpoints: Record<string, string> = {
+	openrouter: 'https://openrouter.ai/api/v1/chat/completions',
+	openai: 'https://api.openai.com/v1/chat/completions',
+};
+element<HTMLSelectElement>('provider-preset').onchange = event => {
+	const preset = (event.currentTarget as HTMLSelectElement).value;
+	if (!providerEndpoints[preset]) { return; }
+	const endpoint = element<HTMLInputElement>('endpoint');
+	if (endpoint.value !== providerEndpoints[preset]) { element<HTMLInputElement>('api-token').value = ''; }
+	endpoint.value = providerEndpoints[preset];
+	element('model-test-status').textContent = '';
+};
+element<HTMLInputElement>('endpoint').oninput = () => { element<HTMLSelectElement>('provider-preset').value = 'custom'; };
+element('test-model').onclick = async () => {
+	const button = element<HTMLButtonElement>('test-model');
+	const status = element('model-test-status');
+	button.disabled = true;
+	status.textContent = 'Testing with your provider…';
+	try {
+		const result = await api<{ model: string }>('/settings/model/test', {
+			endpoint: element<HTMLInputElement>('endpoint').value,
+			token: element<HTMLInputElement>('api-token').value,
+			model: element<HTMLInputElement>('model').value,
+		});
+		status.textContent = `Connected to ${result.model}. Save to use this setup.`;
+	} catch (cause) {
+		status.textContent = cause instanceof Error ? cause.message : String(cause);
+	} finally { button.disabled = false; }
+};
+element('clear-desktop-data').onclick = async () => {
+	if (!window.confirm('Clear all saved tasks, attachments, and runtime logs from this Mac?')) { return; }
+	try {
+		await api('/data/clear', {});
+		selected = '';
+		drafts.clear();
+		questionDrafts.clear();
+		attachedImages = [];
+		prompt.value = '';
+		state = await api<DesktopState>('/state');
+		renderImagePreview();
+		render();
+		element<HTMLDialogElement>('settings-dialog').close();
+	} catch (cause) {
+		element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause);
+	}
+};
+element('workspace-trust').onclick = async () => {
+	const trust = element<HTMLButtonElement>('workspace-trust');
+	trust.disabled = true;
+	try {
+		await api('/workspace/trust', { path: state.workspace, trusted: !state.workspaceTrusted });
+		state = await api<DesktopState>('/state');
+		element<HTMLInputElement>('endpoint').value = state.settings.endpoint;
+		element('settings-error').textContent = '';
+	} catch (cause) {
+		element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause);
+	} finally { render(); }
+};
 function renderAgniAccount(): void {
 	element('account-status').textContent = agniLoginPending ? 'Waiting for authorization in your browser…' : agniAccount?.email || (agniAccount ? 'Signed in to Agni' : 'Not signed in');
-	element<HTMLButtonElement>('login-agni').textContent = agniLoginPending ? 'Cancel sign-in' : agniAccount ? 'Sign in with another account' : 'Login with agni-agent.web.app';
+	element<HTMLButtonElement>('login-agni').textContent = agniLoginPending ? 'Cancel sign-in' : agniAccount ? 'Sign in with another account' : 'Sign in to Agni';
 	element<HTMLButtonElement>('logout-agni').hidden = !agniAccount;
 }
 element('login-agni').onclick = () => { void beginAgniLogin(); };
@@ -537,24 +623,85 @@ async function beginAgniLogin(): Promise<void> {
 	} catch (cause) { element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); }
 	finally { agniLoginPending = false; renderAgniAccount(); }
 }
-element('settings-form').onsubmit = async event => { event.preventDefault(); const submit = element<HTMLButtonElement>('settings-save'); submit.disabled = true; element('settings-error').textContent = ''; element('web-search-status').textContent = element<HTMLInputElement>('web-search-enabled').checked ? 'Checking Firecrawl search…' : 'Web search is off.'; try { await api('/settings', { endpoint: element<HTMLInputElement>('endpoint').value, token: element<HTMLInputElement>('api-token').value, model: element<HTMLInputElement>('model').value, contextWindowOverrides: JSON.stringify(readContextWindowOverrides()), webSearchEnabled: element<HTMLInputElement>('web-search-enabled').checked, firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value, firecrawlKey: element<HTMLInputElement>('firecrawl-key').value }); state = await api<DesktopState>('/state'); selectedModel = state.settings.model; render(); element<HTMLInputElement>('api-token').value = ''; element<HTMLInputElement>('firecrawl-key').value = ''; element<HTMLDialogElement>('settings-dialog').close(); element('error').textContent = ''; } catch (cause) { element('web-search-status').textContent = 'Connection failed.'; element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause); } finally { submit.disabled = false; } };
-element('composer').onsubmit = async event => {
-	event.preventDefault(); if (submitting) { return; } submitting = true;
-	const value = prompt.value.trim(); const images = attachedImages.slice();
+element('keychain-choice').hidden = !native;
+element('clear-model-key').onclick = async () => {
+	if (!window.confirm('Clear the current model key and any key remembered by Agni?')) { return; }
 	try {
-		if (current()?.status === 'running') { await api(`/tasks/${selected}/cancel`, {}); return; }
-		if (!value && !images.length) { return; }
-		if (!selected) { await newTask(); if (!selected) { return; } }
-		// Show the user message instantly instead of waiting for the server's event-stream update.
-		const optimistic = current();
-		if (optimistic) { optimistic.messages.push({ id: crypto.randomUUID(), role: 'user', text: value, images }); optimistic.status = 'running'; optimistic.updatedAt = Date.now(); if (value) { pendingUserMessages.set(selected, value); } previousMessages = ''; render(); }
-		prompt.value = ''; attachedImages = []; renderImagePreview(); drafts.delete(selected);
-		try {
-			element('error').textContent = ''; await api(`/tasks/${selected}/send`, { prompt: value, images, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() });
-		} catch (cause) { pendingUserMessages.delete(selected); throw cause; }
-	} catch (cause) { prompt.value ||= value; attachedImages = images; renderImagePreview(); error(cause); } finally { submitting = false; }
+		await api('/settings/model/clear', {});
+		if (native) { await invoke('forget_model_key'); }
+		state = await api<DesktopState>('/state');
+		element<HTMLInputElement>('api-token').value = '';
+		element<HTMLInputElement>('remember-model-key').checked = false;
+		element('model-test-status').textContent = 'Model key cleared.';
+		render();
+	} catch (cause) {
+		element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause);
+	}
 };
-prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
+element('settings-form').onsubmit = async event => {
+	event.preventDefault();
+	const submit = element<HTMLButtonElement>('settings-save');
+	submit.disabled = true;
+	element('settings-error').textContent = '';
+	const endpoint = element<HTMLInputElement>('endpoint').value;
+	const token = element<HTMLInputElement>('api-token').value.trim();
+	const remember = native && element<HTMLInputElement>('remember-model-key').checked;
+	const webSearchEnabled = element<HTMLInputElement>('web-search-enabled').checked;
+	element('web-search-status').textContent = webSearchEnabled ? 'Checking Firecrawl search…' : 'Web search is off.';
+	try {
+		if (remember && !token) { throw new Error('Enter the model key you want to remember.'); }
+		await api('/settings', {
+			endpoint, token, webSearchEnabled,
+			model: element<HTMLInputElement>('model').value,
+			contextWindowOverrides: JSON.stringify(readContextWindowOverrides()),
+			firecrawlUrl: element<HTMLInputElement>('firecrawl-url').value,
+			firecrawlKey: element<HTMLInputElement>('firecrawl-key').value,
+		});
+		state = await api<DesktopState>('/state');
+		selectedModel = state.settings.model;
+		render();
+		if (native && token) {
+			if (remember) { await invoke('remember_model_key', { endpoint, token }); }
+			else { await invoke('forget_model_key'); }
+		}
+		element<HTMLInputElement>('api-token').value = '';
+		element<HTMLInputElement>('firecrawl-key').value = '';
+		element<HTMLInputElement>('remember-model-key').checked = false;
+		element<HTMLDialogElement>('settings-dialog').close();
+		element('error').textContent = '';
+	} catch (cause) {
+		element('settings-error').textContent = cause instanceof Error ? cause.message : String(cause);
+	} finally { submit.disabled = false; }
+};
+element('send').onclick = async () => {
+	if (current()?.status !== 'running') { return; }
+	try { await api(`/tasks/${selected}/cancel`, {}); } catch (cause) { error(cause); }
+};
+element('composer').onsubmit = async event => {
+	event.preventDefault();
+	if (submitting || reconnecting || current()?.status === 'running') { return; }
+	if (!state.settings.configured) { element('settings').click(); return; }
+	const value = prompt.value.trim();
+	const images = attachedImages.slice();
+	if (!value && !images.length) { return; }
+	submitting = true;
+	element<HTMLButtonElement>('send').disabled = true;
+	let taskId = selected;
+	try {
+		if (!taskId) { await newTask(); taskId = selected; }
+		if (!taskId) { return; }
+		element('error').textContent = '';
+		await sendTaskMessage(taskId, { prompt: value, images, readOnly: element<HTMLSelectElement>('mode').value === 'read', model: modelChoice() });
+		if (selected === taskId && prompt.value.trim() === value) { prompt.value = ''; }
+		if (selected === taskId) { attachedImages = attachedImages.filter(image => !images.includes(image)); renderImagePreview(); }
+		drafts.delete(taskId);
+	} catch (cause) {
+		if (selected === taskId) { prompt.value ||= value; }
+		else { drafts.set(taskId, value); }
+		error(cause);
+	} finally { submitting = false; render(); }
+};
+prompt.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && current()?.status !== 'running') { event.preventDefault(); element<HTMLFormElement>('composer').requestSubmit(); } };
 document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key === 'n') { event.preventDefault(); void newTask(); } });
 // Keep links from navigating the privileged desktop page.
 messages.addEventListener('click', event => { if ((event.target as Element).closest('a')) { event.preventDefault(); } });
@@ -563,15 +710,19 @@ async function subscribe(): Promise<void> {
 		try {
 			const response = await fetch(connection.endpoint + '/events', { headers: { 'x-core-agent-token': connection.token } }); if (!response.ok || !response.body) { throw new Error('Agent connection lost.'); }
 			const reader = response.body.pipeThrough(new TextDecoderStream()).getReader(); let buffer = '';
-			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); if (reconcilePending()) { previousMessages = ''; } render(); } } }
+			while (true) { const chunk = await reader.read(); if (chunk.done) { break; } buffer += chunk.value; let index; while ((index = buffer.indexOf('\n\n')) >= 0) { const line = buffer.slice(0, index); buffer = buffer.slice(index + 2); if (line.startsWith('data: ')) { state = JSON.parse(line.slice(6)); reconnecting = false; render(); } } }
 		} catch { /* Brief event-stream disconnects are retried below. */ }
+		reconnecting = true; render();
 		await new Promise(resolve => setTimeout(resolve, 2000));
 	}
 }
 try {
 	connection = native ? await invoke<Connection>('connection') : { endpoint: location.origin, token: location.hash.slice(1) };
 	version = native ? await invoke<string>('app_version') : '0.1.0';
-	const accountSession = await api<{ account: { uid: string; email: string; displayName: string } | null }>('/oauth/session'); agniAccount = accountSession.account || undefined; renderAgniAccount();
-	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; selectedModel = current()?.model || state.settings.model; element<HTMLSelectElement>('mode').value = current()?.readOnly ? 'read' : 'agent'; render(); void subscribe();
+	const accountSession = await api<{ enabled: boolean; account: { uid: string; email: string; displayName: string } | null }>('/oauth/session');
+	element('account-section').hidden = !accountSession.enabled;
+	agniAccount = accountSession.account || undefined;
+	renderAgniAccount();
+	state = await api<DesktopState>('/state'); selected = state.tasks.find(task => task.cwd === state.workspace)?.id || ''; selectedModel = current()?.model || state.settings.model; element<HTMLSelectElement>('mode').value = current()?.readOnly === false ? 'agent' : 'read'; render(); void subscribe();
 	scheduleUpdateChecks();
 } catch (cause) { error(cause); }

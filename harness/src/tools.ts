@@ -30,6 +30,10 @@ const catalog = [
 	tool(AskQuestionsToolId, CORE_AGENT_TOOL_OPENAI_NAMES.askQuestions, 'Ask the user to choose or provide an answer, then pause until they reply.', ['questions'], { questions: { type: 'array', minItems: 1, items: { type: 'object', required: ['question'], properties: { question: string, multiSelect: { type: 'boolean' }, allowFreeformInput: { type: 'boolean' }, choices: { type: 'array', items: { type: 'object', required: ['label'], properties: { label: string, description: string } } } } } } }),
 ];
 const readIds = new Set([AskQuestionsToolId, CORE_AGENT_READ_FILE_TOOL_ID, CORE_AGENT_LIST_DIR_TOOL_ID, CORE_AGENT_GREP_SEARCH_TOOL_ID, CORE_AGENT_WEB_SEARCH_TOOL_ID, CORE_AGENT_WEB_FETCH_TOOL_ID]);
+const privatePaths = /^(?:\.env(?:\..*)?|\.git|\.ssh|\.aws|\.gnupg|\.core-agent-desktop|\.npmrc|credentials\.json|service[-_]?account.*\.json|id_(?:rsa|ed25519)(?:\.pub)?|.*\.(?:pem|key|p12|pfx))$/i;
+function isPrivatePathSegment(name: string): boolean {
+	return name !== '.env.example' && name !== '.env.local.example' && privatePaths.test(name);
+}
 
 export function createTools(cwd: string, readOnly: boolean, emit: (questions: AgentQuestion[]) => void, webSearchEnabled = true, autopilot = false, shellSafetyCheck = checkShellCommandSafety, isShellCommandApproved: (command: string) => boolean = () => false, requestShellApproval: (command: string, detail: string) => void = () => {}, taskContext = ''): { tools: ToolDefinition[]; invoke(invocation: ToolInvocation, token: CancellationToken): Promise<ToolResult> } {
 	const tools = catalog.filter(item => (webSearchEnabled || (item.id !== CORE_AGENT_WEB_SEARCH_TOOL_ID && item.id !== CORE_AGENT_WEB_FETCH_TOOL_ID)) && (!readOnly || readIds.has(item.id)));
@@ -39,6 +43,7 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 		const target = await realpath(resolve(cwd, value));
 		const rel = relative(await realpath(cwd), target);
 		if (rel === '..' || rel.startsWith('../') || rel.startsWith('..\\') || isAbsolute(rel)) { throw new Error('Path is outside the workspace.'); }
+		if (rel.split(/[\\/]/).some(isPrivatePathSegment)) { throw new Error('Agni file tools protect credential files and private workspace state.'); }
 		return target;
 	}
 	return {
@@ -56,13 +61,14 @@ export function createTools(cwd: string, readOnly: boolean, emit: (questions: Ag
 					break;
 				}
 				case CORE_AGENT_LIST_DIR_TOOL_ID:
-					text = (await readdir(await filePath(p.path), { withFileTypes: true })).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n').slice(0, 80000);
+					text = (await readdir(await filePath(p.path), { withFileTypes: true })).filter(entry => !isPrivatePathSegment(entry.name)).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n').slice(0, 80000);
 					break;
 				case CORE_AGENT_GREP_SEARCH_TOOL_ID: {
 					if (typeof p.query !== 'string' || !p.query) { throw new Error('query is required'); }
-					const args = ['--line-number', '--no-heading', '--color', 'never'];
+					const args = ['--no-config', '--line-number', '--no-heading', '--color', 'never'];
 					if (!p.isRegexp) { args.push('--fixed-strings'); }
 					if (typeof p.glob === 'string') { args.push('--glob', p.glob); }
+					for (const pattern of ['.env', '.env.*', '.git', '.ssh', '.aws', '.gnupg', '.core-agent-desktop', '.npmrc', 'credentials.json', 'service-account*.json', 'service_account*.json', 'serviceaccount*.json', 'id_rsa*', 'id_ed25519*', '*.{pem,key,p12,pfx}']) { args.push('--iglob', `!${pattern}`); }
 					args.push('--', p.query, await filePath(p.path ?? '.'));
 					let result: { text: string; code: number };
 					try {
@@ -207,7 +213,8 @@ function integer(value: unknown, fallback: number, min: number, max: number): nu
 
 async function runProcess(command: string, args: string[], cwd: string, token: CancellationToken, timeout: number): Promise<{ text: string; code: number }> {
 	return new Promise((resolveResult, reject) => {
-		const child = spawn(command, args, { cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+		const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(AGNI_LLM_|CUSTOM_LLM_|AGNI_JEV_API_KEY$|AGENTO11Y_|OTEL_EXPORTER_OTLP_|FIRECRAWL_API_KEY$|CORE_AGENT_DESKTOP_TOKEN$)/.test(name)));
+		const child = spawn(command, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
 		let output = '';
 		let timedOut = false;
 		const append = (chunk: Buffer) => { output += chunk.toString().slice(0, Math.max(0, 80000 - output.length)); };
