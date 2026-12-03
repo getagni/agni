@@ -2,7 +2,7 @@
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { CORE_AGENT_DEFAULT_MODEL_ID } from './environment.js';
+import { CORE_AGENT_DEFAULT_MODEL_ID, hasCustomLlmCredentials } from './environment.js';
 import { CoreAgentHarnessStopReason } from './harness/coreAgentHarnessTypes.js';
 import { NativeAgentSession, shutdownNativeObservability } from './session.js';
 import { loadSweBenchInstances, runSweBenchInstance, type ISweBenchPrediction } from './benchmark/sweBenchAdapter.js';
@@ -10,12 +10,13 @@ import { loadSweBenchInstances, runSweBenchInstance, type ISweBenchPrediction } 
 export async function main(args: string[]): Promise<void> {
 	const started = performance.now();
 	let cwd = process.cwd();
-	let model = CORE_AGENT_DEFAULT_MODEL_ID;
+	let model = process.env.AGNI_LLM_MODEL?.trim() || CORE_AGENT_DEFAULT_MODEL_ID;
 	let prompt = '';
 	let readOnly = false;
 	let autopilot = false;
 	let webSearchEnabled = true;
 	let checkStartup = false;
+	let disposableCheckout = false;
 	let sweBenchInstance: string | undefined;
 	let sweBenchOutput: string | undefined;
 	let timeoutMs: number | undefined;
@@ -26,6 +27,7 @@ export async function main(args: string[]): Promise<void> {
 			else if (arg === '--autopilot') { autopilot = true; }
 			else if (arg === '--no-web-search') { webSearchEnabled = false; }
 			else if (arg === '--check-startup') { checkStartup = true; }
+			else if (arg === '--disposable-checkout') { disposableCheckout = true; }
 			else if (arg === '--cwd' || arg === '--model' || arg === '--prompt' || arg === '--swebench-instance' || arg === '--swebench-output' || arg === '--timeout-ms') {
 				const value = args[++i];
 				if (value === undefined) { throw new Error(`Missing value for ${arg}`); }
@@ -42,7 +44,8 @@ export async function main(args: string[]): Promise<void> {
 			return;
 		}
 		if (sweBenchInstance) {
-			if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN.'); }
+			if (!disposableCheckout) { throw new Error('SWE-bench can reset and clean its checkout. Use a disposable checkout and pass --disposable-checkout.'); }
+			if (!hasCustomLlmCredentials()) { throw new Error('Set AGNI_LLM_URL and AGNI_LLM_KEY.'); }
 			const instances = await loadSweBenchInstances(resolve(sweBenchInstance));
 			const predictions: ISweBenchPrediction[] = [];
 			for (const instance of instances) {
@@ -59,7 +62,7 @@ export async function main(args: string[]): Promise<void> {
 			return;
 		}
 		if (!prompt.trim()) { throw new Error('Provide --prompt PROMPT.'); }
-		if (!process.env.CUSTOM_LLM_URL || !process.env.CUSTOM_LLM_TOKEN) { throw new Error('Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN.'); }
+		if (!hasCustomLlmCredentials()) { throw new Error('Set AGNI_LLM_URL and AGNI_LLM_KEY.'); }
 		const session = new NativeAgentSession(randomUUID(), cwd);
 		const cancel = () => session.cancel();
 		process.once('SIGINT', cancel);

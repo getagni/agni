@@ -3,6 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getagni/agni.git",
+    "directory": "desktop"
+  },
+  "homepage": "https://github.com/getagni/agni/tree/main/desktop",
+  "bugs": "https://github.com/getagni/agni/issues",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -22,7 +29,8 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
     "@vscode/ripgrep": "1.17.1",
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "playwright-core": "1.65.2"
   },
   "license": "AGPL-3.0-only"
 }

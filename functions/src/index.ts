@@ -3,12 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { defineString } from 'firebase-functions/params';
 import { onRequest } from 'firebase-functions/v2/https';
 import type { Response } from 'express';
 
 initializeApp();
 const database = getFirestore();
-const webOrigin = 'https://agni-agent.web.app';
+const accountOrigin = defineString('AGNI_ACCOUNT_ORIGIN');
 const codeLifetimeMs = 2 * 60_000;
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 
@@ -26,6 +27,7 @@ function validRedirectUri(value: string): boolean {
 function digest(value: string): string { return createHash('sha256').update(value).digest('hex'); }
 
 export const agniOAuth = onRequest({ region: 'asia-south1', maxInstances: 5, timeoutSeconds: 30 }, async (request, response) => {
+	const webOrigin = accountOrigin.value();
 	response.set('Cache-Control', 'no-store');
 	if (request.method === 'OPTIONS') {
 		if (request.headers.origin !== webOrigin) { response.status(403).end(); return; }

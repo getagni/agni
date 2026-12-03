@@ -30,8 +30,8 @@ function describeJevDecision(safe: boolean, choice: string | undefined, risk: st
 }
 
 /** Ask Jev to classify a shell command. Errors and uncertain answers fail closed. */
-export async function checkShellCommandSafety(command: string, cwd: string, token: CancellationToken, apiKey = process.env.CUSTOM_LLM_TOKEN, fetcher: typeof fetch = fetch, taskContext = '', timeoutMs = JEV_SHELL_SAFETY_TIMEOUT_MS): Promise<{ safe: boolean; detail: string; responseId?: string; responseModel?: string; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }> {
-	if (!apiKey) { throw new Error('Configure the model API token in Settings to enable Jev shell safety checks.'); }
+export async function checkShellCommandSafety(command: string, cwd: string, token: CancellationToken, apiKey = process.env.AGNI_JEV_API_KEY, fetcher: typeof fetch = fetch, taskContext = '', timeoutMs = JEV_SHELL_SAFETY_TIMEOUT_MS): Promise<{ safe: boolean; detail: string; responseId?: string; responseModel?: string; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }> {
+	if (!apiKey?.trim()) { throw new Error('Set AGNI_JEV_API_KEY to an OpenRouter API token to enable Jev shell review.'); }
 	if (token.isCancellationRequested) { throw new CancellationError(); }
 	const controller = new AbortController();
 	const subscription = token.onCancellationRequested(() => controller.abort());

@@ -12,6 +12,7 @@ from harbor.agents.installed.node_install import nvm_node_install_snippet
 from harbor.agents.options import InstalledAgentOptions
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
+from model_env import model_environment
 
 
 OBSERVABILITY_ENV_KEYS = (
@@ -20,6 +21,7 @@ OBSERVABILITY_ENV_KEYS = (
 	"AGENTO11Y_AUTH_MODE",
 	"AGENTO11Y_AUTH_TENANT_ID",
 	"AGENTO11Y_AUTH_TOKEN",
+	"AGENTO11Y_CAPTURE_CONTENT",
 	"OTEL_EXPORTER_OTLP_ENDPOINT",
 	"OTEL_EXPORTER_OTLP_HEADERS",
 )
@@ -78,15 +80,14 @@ class CoreAgent(BaseInstalledAgent):
 	) -> None:
 		if not self.model_name:
 			raise ValueError("A Harbor --model is required")
-		model_url = self._get_env("CUSTOM_LLM_URL")
-		model_token = self._get_env("CUSTOM_LLM_TOKEN")
-		if not model_url or not model_token:
-			raise ValueError("Set CUSTOM_LLM_URL and CUSTOM_LLM_TOKEN in the Harbor host environment")
+		model_env = model_environment(self._get_env)
 		observability_env = {
 			key: value
 			for key in OBSERVABILITY_ENV_KEYS
 			if (value := self._get_env(key))
 		}
+		if jev_key := self._get_env("AGNI_JEV_API_KEY"):
+			model_env["AGNI_JEV_API_KEY"] = jev_key
 		# Harbor starts the command in the task image's workdir. Resolve it there
 		# rather than assuming every benchmark uses /testbed.
 		workdir = environment.task_env_config.workdir
@@ -104,5 +105,5 @@ class CoreAgent(BaseInstalledAgent):
 				f"--autopilot --no-web-search --prompt {shlex.quote(instruction)}"
 			),
 			cwd=workdir,
-			env={"CUSTOM_LLM_URL": model_url, "CUSTOM_LLM_TOKEN": model_token, **observability_env},
+			env={**model_env, **observability_env},
 		)

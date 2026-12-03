@@ -16,29 +16,30 @@ Click **Open Project** to add a folder. Opened projects and their tasks appear i
 
 Use the **＋** button in the composer to attach up to four PNG, JPEG, WebP, or GIF images (8 MB total). The harness sends attached images to `qwen/qwen3-vl-8b-instruct` for analysis, then sends that analysis with your message to the selected chat model (GLM 5.3 by default). Both requests use the configured OpenAI-compatible endpoint and token. Images are saved with the desktop conversation; the harness history retains their textual analysis.
 
-Opening a project loads `CUSTOM_LLM_URL`, `CUSTOM_LLM_TOKEN`, `AGENTO11Y_*`, `OTEL_EXPORTER_OTLP_*`, and `FIRECRAWL_API_KEY` from `<project>/.env.local`. Variables already present in the app's environment take precedence, and values entered in Settings take precedence for the current app session. Switching projects changes the project configuration after any active task finishes. The Settings dialog shows whether Grafana is configured for the current project; it does not show or save the telemetry token.
+Agni starts in Read Only. Use **Trust this project** in Settings to load its `.env.local`, follow its repository instructions, and allow Agent mode. Trust is saved per project. A model URL and key travel together from one configuration source. Settings take precedence for the session, followed by a complete launching-environment profile, then a complete profile from a trusted project. Use HTTPS for remote models or HTTP on a loopback address for local development.
 
-The application is a local development build, not a signed/notarized distribution. The current bundle is for Apple Silicon. Node and px0 are included; development tools used by your project (git, compilers, package managers) still need to be installed.
+The desktop bundle targets Apple Silicon and includes Node and px0. Install the development tools your project uses, such as Git, compilers, or package managers. Local builds are for development. Use the signed release artifact when it is available.
 
 The desktop checks GitHub Releases for the latest stable version at startup if
 24 hours have passed since its last successful check, then repeats every 24
 hours while the app stays open. If a newer version exists, a dismissible notice
 appears at the bottom left and can open the release page in the browser.
-Installing updates in place is not enabled yet; that requires the signed Tauri
-updater artifacts and endpoint configuration described below.
+The preview uses download-only updates. Open the release page to get a new build.
 
-## Update signing build variables
+## Rehearse a desktop release
 
-The Agni desktop build inherits `TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from its environment and passes them to the
-Tauri CLI. The macOS GitHub Actions workflow maps repository Actions secrets
-with those names into the build step. Add them under **Settings → Secrets and
-variables → Actions**. The private key must stay out of the repository. The
-password can be empty when the signing key was generated without one.
+Run **macOS release rehearsal** from GitHub Actions. An unsigned run produces a
+ZIP of the Apple Silicon app and exercises the packaged runtime with local mocks.
+The workflow includes a source archive, inventory, CycloneDX SBOM, and checksums.
+To attach release candidates, create a draft at the matching `vX.Y.Z` tag and
+run with Apple signing and draft upload selected. The workflow uploads the
+tested files to the draft. Publish the draft after testing the downloaded app
+on a clean Mac account.
 
-These variables provide the signing credentials to builds; the updater still
-needs its public key, updater endpoint, and updater artifact configuration in
-`tauri.conf.json` before it can create installable updates.
+The signed path uses `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID`
+from GitHub Actions secrets, with Gatekeeper and notarization checks after
+building. See [Tauri’s signing guide](https://v2.tauri.app/distribute/sign/macos/).
 
 ## Environment configuration and Grafana
 
@@ -49,7 +50,7 @@ CORE_AGENT_WORKSPACE="$PWD" \
   "desktop/src-tauri/target/release/bundle/macos/Agni.app/Contents/MacOS/core-agent-desktop"
 ```
 
-The app accepts `CUSTOM_LLM_URL` (complete chat completions URL), `CUSTOM_LLM_TOKEN`, and the existing `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, `AGENTO11Y_AUTH_TENANT_ID`, and optional `OTEL_EXPORTER_OTLP_ENDPOINT` variables. Set the model in Settings. Finder launches do not inherit terminal exports, but opening this repository loads its `.env.local` model and telemetry settings.
+Set `AGNI_LLM_URL` and `AGNI_LLM_KEY` together. `AGNI_LLM_MODEL` sets the initial model for a new configuration. The legacy `CUSTOM_LLM_URL` and `CUSTOM_LLM_TOKEN` pair also works. For Grafana, provide `AGENTO11Y_ENDPOINT`, `AGENTO11Y_AUTH_TOKEN`, and `AGENTO11Y_AUTH_TENANT_ID` together, with optional `OTEL_EXPORTER_OTLP_ENDPOINT` settings. Finder launches use Settings or the trusted project’s configuration. To opt into Jev shell review, set the separate OpenRouter key `AGNI_JEV_API_KEY` in the launching environment. OpenRouter receives commands, workspace paths, and excerpts of task text. The optional [account service](../web/README.md) requires an explicit `AGNI_ACCOUNT_ORIGIN`.
 
 Web search and page reading are off by default in the desktop app. Turn on
 **Enable web search** in Settings, then enter a Firecrawl API key if Cloud
@@ -62,13 +63,28 @@ can supply `FIRECRAWL_API_KEY`; an inherited or Settings key takes precedence.
 SearXNG and Wikipedia remain
 selectable search alternatives. Finder launches do not inherit terminal exports.
 
-Instrumentation remains in the shared Agni exporter, using the existing `@grafana/agento11y-core` payload types. It exports generations, workflow steps, traces, and metrics, with response IDs, model IDs, token usage, and agent version. Desktop sessions retain a stable conversation ID across turns. Exporting is initialized only when configured, and flushed when quitting. Tests verify payloads against a local receiver; a live Grafana stack has not been verified here. This repository's harness uses its existing OpenAI-compatible transport, not Vercel's AI SDK.
+## What leaves your Mac
 
-Data lives in `~/Library/Application Support/ai.coreagent.desktop/`: `sessions.json` holds task transcripts and `runtime.log` holds service diagnostics. Model tokens are never written there.
+- Your model provider receives messages, relevant conversation history, tool results, and any file content the harness reads for the task. The desktop also sends a short title request and sends attached images to the vision model when used.
+- With web search enabled, the selected search service receives queries or page URLs. Jev shell review and hosted sign-in each require separate configuration. Desktop release checks contact GitHub.
+- Optional Grafana exports contain IDs, model metadata, durations, and usage by default. Set `AGENTO11Y_CAPTURE_CONTENT=1` to include prompts, replies, tool inputs, and tool results. The generation, workflow, trace, and metric exports are tested against a local receiver.
+
+The desktop stores transcripts and attachments in `sessions.json` under `~/Library/Application Support/ai.coreagent.desktop/`. `runtime.log` contains local service diagnostics. **Clear saved tasks and logs** in Settings clears those files’ contents. Model keys last for the session by default. Choose **Remember this key in macOS Keychain** to save the exact endpoint and key together. **Clear model key** removes the active and remembered keys. Launch variables remain a deliberate way to configure the next session. Share relevant diagnostic excerpts only after removing keys, prompts, and private paths.
+
+## Try your first edit
+
+Open a disposable Git project and ask a Read Only question about one file.
+Then use **Trust this project** in Settings, choose **Agent**, and ask for a
+small change to that file. Review the change in the px0 Git diff pane. Use your
+editor’s undo or restore the sample file from Git when you’re finished. Agent
+mode asks for confirmation before a turn in a Git project with local changes.
+
+Press Option and Up or Down on a focused project in the sidebar to reorder it.
+The status line announces connection, approval, and task state changes.
 
 ## Build from source
 
-Prerequisites: repository dependencies, Node 22+, Rust stable, Xcode command-line tools, and Go (only to build px0).
+Builds require Node 22.15.0 or later, npm 11, Rust stable, and the Xcode command-line tools. Install Go to build px0 from source.
 
 ```sh
 npm ci
@@ -80,6 +96,25 @@ npm run desktop:build
 `prepare:px0` builds upstream px0 pinned to `02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0` into `.build/core-agent-desktop/px0`. Alternatively supply `PX0_BINARY=/absolute/path/to/px0` when building. File search is bundled from the desktop package's `@vscode/ripgrep` dependency (a standalone ripgrep binary distributor). `npm run dev` rebuilds the frontend and service, then runs the Tauri development app.
 
 The pinned px0 build applies [px0-embedded.patch](./px0-embedded.patch) to its web startup code. If supplying your own `PX0_BINARY`, build it with that patch to get the compact pane layout.
+
+## Rebuild a macOS release
+
+Start from `agni-source.tar.gz` on the same GitHub release as the app, or check out the commit recorded in its `release-inventory.json`. Use Apple Silicon macOS with Xcode command-line tools, Node `24.23.0`, and the Rust and Go toolchain versions recorded in that inventory. The npm and Cargo lockfiles select the dependency versions.
+
+```sh
+npm ci
+npm run prepare:px0
+npm run build -w @core-agent/harness
+npm run build -w core-agent-desktop
+node desktop/scripts/release-inventory.mjs
+npm exec -w core-agent-desktop -- tauri build --bundles app -- --locked
+```
+
+When working from an extracted source archive, set `AGNI_SOURCE_COMMIT` to the `agni.commit` value in the release inventory before running the inventory command. To build without release signing credentials, add `--config '{"bundle":{"createUpdaterArtifacts":false}}'` before `-- --locked` in the last command. Apple Developer ID signing and notarization require the release team's credentials.
+
+`prepare:px0` checks out [the pinned px0 revision](https://github.com/px0-ai/px0/tree/02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0), applies [Agni’s patch](px0-embedded.patch), builds the embedded web UI, and compiles the Go executable. The inventory records the Go module checksums and the patch hash. The ripgrep binary comes from [Microsoft’s v15.0.1 archive](https://github.com/microsoft/ripgrep-prebuilt/releases/tag/v15.0.1) through `@vscode/ripgrep@1.17.1`. It reports ripgrep `15.0.0`, revision `3a612f88b8`, with PCRE2 `10.45`. Node’s own component versions come from the bundled runtime. px0 fetches Mermaid `12.0.0` on demand.
+
+The release inventory links to the locked npm and Rust dependency archives and the Go module sources. The app includes this inventory and its notices under `Agni.app/Contents/Resources/resources/`. The release workflow makes the exact Agni source, build scripts, lockfiles, and px0 patch available alongside the binaries. When distributing the standalone CLI, attach the source archive from its own build commit alongside its tarball. If the hosted web or Functions components ship, review the running version’s source link before deployment. See [AGPLv3 sections 6 and 13](https://www.gnu.org/licenses/agpl-3.0.en.html#section6).
 
 ## Validate
 

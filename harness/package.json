@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/getagni/agni.git", "directory": "harness" },
+  "homepage": "https://github.com/getagni/agni/tree/main/harness",
+  "bugs": "https://github.com/getagni/agni/issues",
   "bin": {
     "agni": "./dist/cli.js",
     "core-agent": "./dist/cli.js"
@@ -14,7 +17,7 @@
     }
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "build": "node build.mjs && tsc -p tsconfig.json --emitDeclarationOnly",

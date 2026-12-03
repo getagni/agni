@@ -5,11 +5,10 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NativeAgentSession } from '../../src/session.js';
+import { NativeAgentSession, shutdownNativeObservability } from '../../src/session.js';
 import { CORE_AGENT_IMAGE_MODEL_ID } from '../../src/environment.js';
 import {
 	registerCoreAgentAgento11yRuntime,
-	shutdownCoreAgentAgento11y,
 	type ICoreAgentAgento11yGeneration,
 	type ICoreAgentAgento11yGenerationComplete,
 	type ICoreAgentAgento11yGenerationStart,
@@ -52,9 +51,6 @@ test('the qwen image model call is registered as an agento11y generation', async
 	const cwd = await mkdtemp(join(tmpdir(), 'core-agent-image-agento11y-'));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
 
-	const previousUrl = process.env.CUSTOM_LLM_URL;
-	const previousToken = process.env.CUSTOM_LLM_TOKEN;
-	const previousShell = process.env.SHELL;
 	const requestsByModel = new Map<string, number>();
 	const server = createServer(async (_req, res) => {
 		let body = '';
@@ -75,9 +71,21 @@ test('the qwen image model call is registered as an agento11y generation', async
 	const { port } = server.address() as { port: number };
 	t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
 
-	process.env.CUSTOM_LLM_URL = `http://127.0.0.1:${port}`;
-	process.env.CUSTOM_LLM_TOKEN = 'test-token';
-	process.env.SHELL = '/bin/sh';
+	const endpoint = `http://127.0.0.1:${port}`;
+	const settings = {
+		CUSTOM_LLM_URL: endpoint,
+		CUSTOM_LLM_TOKEN: 'test-token',
+		SHELL: '/bin/sh',
+		AGENTO11Y_ENDPOINT: endpoint,
+		AGENTO11Y_AUTH_TOKEN: 'test-token',
+		AGENTO11Y_AUTH_TENANT_ID: 'test-tenant',
+		OTEL_EXPORTER_OTLP_ENDPOINT: '',
+	};
+	const previousSettings = Object.entries(settings).map(([key, value]) => {
+		const previousValue = process.env[key];
+		process.env[key] = value;
+		return [key, previousValue] as const;
+	});
 
 	const { runtime, generations } = createRecordingImageRuntime();
 	registerCoreAgentAgento11yRuntime(runtime);
@@ -95,11 +103,11 @@ test('the qwen image model call is registered as an agento11y generation', async
 			[{ mimeType: 'image/png', data: 'iVBORw0KGgo=' }],
 		);
 	} finally {
-		if (previousUrl === undefined) { delete process.env.CUSTOM_LLM_URL; } else { process.env.CUSTOM_LLM_URL = previousUrl; }
-		if (previousToken === undefined) { delete process.env.CUSTOM_LLM_TOKEN; } else { process.env.CUSTOM_LLM_TOKEN = previousToken; }
-		if (previousShell === undefined) { delete process.env.SHELL; } else { process.env.SHELL = previousShell; }
-		await shutdownCoreAgentAgento11y().catch(() => {});
 		registerCoreAgentAgento11yRuntime(undefined);
+		for (const [key, value] of previousSettings) {
+			if (value === undefined) { delete process.env[key]; } else { process.env[key] = value; }
+		}
+		await shutdownNativeObservability();
 	}
 
 	// The image model was actually called once.

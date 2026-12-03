@@ -9,9 +9,9 @@
 		"rules": "firestore.rules"
 	},
 	"hosting": {
-		"site": "agni-agent",
+		"target": "agni-web",
 		"public": "web/public",
-		"ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+		"ignore": ["firebase.json", "firebase-config.example.js", "**/.*", "**/node_modules/**"],
 		"rewrites": [
 			{ "source": "/oauth/**", "function": { "functionId": "agniOAuth", "region": "asia-south1" } }
 		]

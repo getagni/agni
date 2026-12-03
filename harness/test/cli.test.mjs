@@ -18,7 +18,7 @@ async function fixture(t, handler) {
 		let body = '';
 		for await (const chunk of req) { body += chunk; }
 		const parsed = body ? JSON.parse(body) : undefined;
-		requests.push({ path: req.url, body: parsed });
+		requests.push({ path: req.url, body: parsed, authorization: req.headers.authorization });
 		try { await handler(req.url, parsed, res); }
 		catch (error) { res.writeHead(500); res.end(String(error)); }
 	});
@@ -29,9 +29,9 @@ async function fixture(t, handler) {
 	const url = `http://127.0.0.1:${server.address().port}`;
 	return { cwd, requests, url };
 }
-function launch(cwd, args, env = {}) {
-	const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_SEARXNG_URL$|FIRECRAWL_)/.test(key)));
-	const child = spawn(process.execPath, [cli, ...args], { cwd, env: { ...cleanEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+function launch(cwd, args, env = {}, nodeArgs = []) {
+	const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(AGNI_LLM_|CUSTOM_LLM_|AGENTO11Y_|OTEL_|CORE_AGENT_SEARXNG_URL$|FIRECRAWL_|AGNI_JEV_API_KEY$)/.test(key)));
+	const child = spawn(process.execPath, [...nodeArgs, cli, ...args], { cwd, env: { ...cleanEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
 	let stdout = '', stderr = '';
 	child.stdout.on('data', data => { stdout += data; });
 	child.stderr.on('data', data => { stderr += data; });
@@ -50,8 +50,25 @@ test('help and startup do not need credentials or a workspace', async () => {
 	const ready = await launch(tmpdir(), ['--check-startup']).done;
 	assert.equal(help.code, 0);
 	assert.match(help.stdout, /px0 -agent/);
+	assert.match(help.stdout, /AGNI_LLM_KEY/);
 	assert.equal(ready.code, 0);
 	assert.ok(JSON.parse(ready.stdout).readyMs > 0);
+});
+
+test('the Agni provider variables take precedence as a pair', async t => {
+	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Configured.' }));
+	const env = { CUSTOM_LLM_URL: `${f.url}/legacy`, CUSTOM_LLM_TOKEN: 'legacy-test-key' };
+	const incomplete = await launch(f.cwd, ['--read-only', '--prompt', 'Hello'], { ...env, AGNI_LLM_URL: `${f.url}/chat` }).done;
+	assert.equal(incomplete.code, 1);
+	assert.match(incomplete.stderr, /AGNI_LLM_KEY/);
+	assert.equal(f.requests.length, 0);
+	const complete = await launch(f.cwd, ['--read-only', '--prompt', 'Hello'], {
+		...env, AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'agni-test-key', AGNI_LLM_MODEL: 'example/test-model',
+	}).done;
+	assert.equal(complete.code, 0, complete.stderr);
+	assert.equal(f.requests[0].path, '/chat');
+	assert.equal(f.requests[0].authorization, 'Bearer agni-test-key');
+	assert.equal(f.requests[0].body.model, 'example/test-model');
 });
 
 test('SWE-bench CLI writes a failed prediction and exits nonzero for an incomplete run', async t => {
@@ -64,7 +81,10 @@ test('SWE-bench CLI writes a failed prediction and exits nonzero for an incomple
 	const instancePath = join(f.cwd, 'instance.json');
 	const predictionPath = join(f.cwd, 'prediction.json');
 	await writeFile(instancePath, JSON.stringify({ instance_id: 'x/y-1', repo: 'x/y', base_commit: 'HEAD', problem_statement: 'Fix add.' }));
-	const result = await launch(f.cwd, ['--swebench-instance', instancePath, '--swebench-output', predictionPath, '--cwd', f.cwd, '--read-only'], {
+	const declined = await launch(f.cwd, ['--swebench-instance', instancePath, '--cwd', f.cwd]).done;
+	assert.equal(declined.code, 1);
+	assert.match(declined.stderr, /--disposable-checkout/);
+	const result = await launch(f.cwd, ['--swebench-instance', instancePath, '--disposable-checkout', '--swebench-output', predictionPath, '--cwd', f.cwd, '--read-only'], {
 		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
 	}).done;
 	assert.equal(result.code, 1, result.stderr);
@@ -94,6 +114,7 @@ test('fragmented SSE tool call, instruction discovery, and all Grafana export ch
 	const result = await launch(f.cwd, ['--prompt', 'What does hello.txt say?', '--read-only', '--model', 'test-model'], {
 		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
 		AGENTO11Y_ENDPOINT: f.url, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test',
+		AGENTO11Y_CAPTURE_CONTENT: '1',
 		OTEL_EXPORTER_OTLP_ENDPOINT: f.url,
 	}).done;
 	assert.equal(result.code, 0, result.stderr);
@@ -122,6 +143,28 @@ test('read-only mode rejects unadvertised edits', async t => {
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'hello');
 	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file', 'web_fetch', 'web_search']);
+});
+
+test('default Grafana exports preserve metadata without conversation content', async t => {
+	const f = await fixture(t, (path, _body, res) => {
+		if (path === '/chat') { json(res, { content: 'fixture-private-reply' }); }
+		else { res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); }
+	});
+	const result = await launch(f.cwd, ['--read-only', '--prompt', 'fixture-private-request'], {
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test-model-key',
+		AGENTO11Y_ENDPOINT: f.url, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test', OTEL_EXPORTER_OTLP_ENDPOINT: f.url,
+	}).done;
+	assert.equal(result.code, 0, result.stderr);
+	const exports = f.requests.filter(request => request.path !== '/chat');
+	for (const path of ['/api/v1/generations:export', '/api/v1/workflow-steps:export', '/v1/traces', '/v1/metrics']) {
+		assert.ok(exports.some(request => request.path === path), path);
+	}
+	assert.doesNotMatch(JSON.stringify(exports), /fixture-private-(request|reply)/);
+	const [generation] = exports.find(request => request.path === '/api/v1/generations:export').body.generations;
+	assert.equal(generation.agent_name, 'coreAgentHarness');
+	assert.ok(generation.agent_version);
+	assert.deepEqual(generation.input, []);
+	assert.deepEqual(generation.output, []);
 });
 
 test('headless run can disable web tools for a benchmark', async t => {
@@ -216,8 +259,14 @@ test('a native replacement changes the file and is returned to the shared loop',
 
 test('an earlier failed tool does not halt completion after a successful verification', async t => {
 	let turns = 0;
-	const f = await fixture(t, (_path, _body, res) => {
-		if (_path === '/api/alpha/decisions') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ answers: { safety: { type: 'choice', choice: 'safe', probabilities: { safe: 0.99, unsafe: 0.01 } } } })); return; }
+	const f = await fixture(t, (path, _body, res) => {
+		if (path === '/api/alpha/decisions') {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.end(JSON.stringify({
+				answers: { safety: { type: 'choice', choice: 'safe', probabilities: { safe: 0.99, unsafe: 0.01 } } },
+			}));
+			return;
+		}
 		const messages = [
 			{ tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'updated' }, 'edit-1')] },
 			{ tool_calls: [call('run_shell', { command: 'exit 1' }, 'failed-check')] },
@@ -227,10 +276,35 @@ test('an earlier failed tool does not halt completion after a successful verific
 		json(res, messages[Math.min(turns++, messages.length - 1)]);
 	});
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
-	const result = await launch(f.cwd, ['--prompt', 'Update hello.txt and verify the change.'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	const mockJev = new URL('./fixtures/jev-decision-mock.mjs', import.meta.url).href;
+	const result = await launch(f.cwd, ['--prompt', 'Update hello.txt and verify the change.', '--no-web-search'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test-model-token', AGNI_JEV_API_KEY: 'test-jev-token', SHELL: '/bin/sh',
+	}, ['--import', mockJev]).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'updated');
-	assert.equal(f.requests.filter(request => request.path === '/chat').length, 4);
+	const decisionRequests = f.requests.filter(request => request.path === '/api/alpha/decisions');
+	assert.deepEqual(decisionRequests.map(request => request.body.state.command), [
+		'exit 1',
+		'printf "npm test passed\\n"',
+	]);
+	assert.ok(decisionRequests.every(request => request.authorization === 'Bearer test-jev-token'));
+	const chatRequests = f.requests.filter(request => request.path === '/chat');
+	assert.equal(chatRequests.length, 4);
+	assert.ok(chatRequests.every(request => request.authorization === 'Bearer test-model-token'));
+	const toolOutput = chatRequests.at(-1).body.messages.filter(message => message.role === 'tool').map(message => message.content);
+	assert.ok(toolOutput.some(content => /^Exit code: 1\n/.test(content)));
+	assert.ok(toolOutput.some(content => /^Exit code: 0\nnpm test passed/.test(content)));
+});
+
+test('a model token does not enable Jev shell review', async t => {
+	const f = await fixture(t, (_path, _body, res) => json(res, { tool_calls: [call('run_shell', { command: 'pwd' })] }));
+	const mockJev = new URL('./fixtures/jev-decision-mock.mjs', import.meta.url).href;
+	const result = await launch(f.cwd, ['--prompt', 'Run pwd.', '--no-web-search'], {
+		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test-model-token',
+	}, ['--import', mockJev]).done;
+	assert.equal(result.code, 0, result.stderr);
+	assert.match(result.stdout, /needs your explicit approval/);
+	assert.deepEqual(f.requests.map(request => request.path), ['/chat']);
 });
 
 test('px0 launches the custom command and replays follow-up context', { skip: !process.env.PX0_BINARY, timeout: 15000 }, async t => {
@@ -238,7 +312,7 @@ test('px0 launches the custom command and replays follow-up context', { skip: !p
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
 	const child = spawn(process.env.PX0_BINARY, ['-no-open', '-no-lsp', '-no-update', '-no-telemetry', '-no-color', '-port', '0', '-agent', `${process.execPath} ${cli} --read-only --prompt {prompt}`, f.cwd], {
 		cwd: f.cwd,
-		env: { ...process.env, CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', AGENTO11Y_ENDPOINT: '' },
+		env: { ...process.env, AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test', AGENTO11Y_ENDPOINT: '' },
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
 	t.after(() => { child.kill('SIGTERM'); });
