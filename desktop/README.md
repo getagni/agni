@@ -95,6 +95,11 @@ npm run prepare:px0
 npm run desktop:build
 ```
 
+`npm run desktop:build` creates `Agni.app` without updater signing credentials.
+For local updater testing, set both `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to also generate signed updater artifacts.
+Set the password variable to an empty string for a passwordless key.
+
 `prepare:px0` builds upstream px0 pinned to `02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0` into `.build/core-agent-desktop/px0`. Alternatively supply `PX0_BINARY=/absolute/path/to/px0` when building. File search is bundled from the desktop package's `@vscode/ripgrep` dependency (a standalone ripgrep binary distributor). `npm run dev` rebuilds the frontend and service, then runs the Tauri development app.
 
 If `npm ci` fails while looking up the ripgrep release, run
@@ -116,7 +121,7 @@ node desktop/scripts/release-inventory.mjs
 npm exec -w core-agent-desktop -- tauri build --bundles app -- --locked
 ```
 
-When working from an extracted source archive, set `AGNI_SOURCE_COMMIT` to the `agni.commit` value in the release inventory before running the inventory command. To build without release signing credentials, add `--config '{"bundle":{"createUpdaterArtifacts":false}}'` before `-- --locked` in the last command. Apple Developer ID signing and notarization require the release team's credentials.
+When working from an extracted source archive, set `AGNI_SOURCE_COMMIT` to the `agni.commit` value in the release inventory before running the inventory command. The command builds the app without updater signing credentials. Apple Developer ID signing and notarization require the release team's credentials.
 
 `prepare:px0` checks out [the pinned px0 revision](https://github.com/px0-ai/px0/tree/02db0c7bac764192c0e5cd55e4cbfc7db1a38ac0), applies [Agni’s patch](px0-embedded.patch), builds the embedded web UI, and compiles the Go executable. The inventory records the Go module checksums and the patch hash. The ripgrep binary comes from [Microsoft’s v15.0.1 archive](https://github.com/microsoft/ripgrep-prebuilt/releases/tag/v15.0.1) through `@vscode/ripgrep@1.17.1`. It reports ripgrep `15.0.0`, revision `3a612f88b8`, with PCRE2 `10.45`. Node’s own component versions come from the bundled runtime. px0 fetches Mermaid `12.0.0` on demand.
 
