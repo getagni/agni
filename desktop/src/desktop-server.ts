@@ -14,6 +14,12 @@ import type { DesktopState, Task } from './protocol.js';
 type SavedTask = Task & { history: NativeAgentSession['history'] };
 type AgniAccount = { uid: string; email: string; displayName: string };
 type LoginFlow = { state: string; verifier: string; challenge: string; redirectUri: string; expiresAt: number; callbackCode?: string };
+const previewContentTypes = new Map([
+	['/', 'text/html'],
+	['/app.js', 'text/javascript'],
+	['/style.css', 'text/css'],
+	['/agni-mark.svg', 'image/svg+xml'],
+]);
 const dataDir = process.env.CORE_AGENT_DATA_DIR || resolve('.core-agent-desktop');
 await mkdir(dataDir, { recursive: true, mode: 0o700 });
 const token = process.env.CORE_AGENT_DESKTOP_TOKEN || randomUUID();
@@ -253,8 +259,14 @@ const server = createServer(async (request, response) => {
 		return;
 	}
 	// Static preview contains no credentials or privileged operations.
-	if (request.method === 'GET' && ['/', '/app.js', '/style.css'].includes(pathname)) {
-		try { const file = pathname === '/' ? 'index.html' : pathname.slice(1); response.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'); response.end(await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../ui', file))); } catch { response.writeHead(404).end(); } return;
+	const previewContentType = request.method === 'GET' ? previewContentTypes.get(pathname) : undefined;
+	if (previewContentType) {
+		const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+		try {
+			const asset = await readFile(resolve(dirname(fileURLToPath(import.meta.url)), '../ui', file));
+			response.writeHead(200, { 'Content-Type': previewContentType }).end(asset);
+		} catch { response.writeHead(404).end(); }
+		return;
 	}
 	const supplied = request.headers['x-core-agent-token'];
 	if (typeof supplied !== 'string' || Buffer.byteLength(supplied) !== Buffer.byteLength(token) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) { response.writeHead(401).end(); return; }

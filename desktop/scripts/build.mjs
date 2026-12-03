@@ -13,6 +13,7 @@ const ui = await build({ entryPoints: ['src/app.ts'], bundle: true, format: 'esm
 await writeFile('dist/ui-metafile.json', JSON.stringify(ui.metafile, null, 2));
 await copyFile('src/index.html', 'dist/ui/index.html');
 await copyFile('src/style.css', 'dist/ui/style.css');
+await copyFile('../assets/agni-mark.svg', 'dist/ui/agni-mark.svg');
 const runtime = await build({ entryPoints: ['src/desktop-server.ts'], outdir: 'dist/runtime', bundle: true, splitting: true, format: 'esm', platform: 'node', target: 'node22', minify: true, tsconfig: './tsconfig.json', metafile: true });
 await writeFile('dist/metafile.json', JSON.stringify(runtime.metafile, null, 2));
 await writeFile('dist/runtime/package.json', '{"type":"module"}\n');
