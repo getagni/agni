@@ -1,4 +1,6 @@
-# Agni
+<h1>
+  <img alt="Agni" src=".github/assets/agni-logo.svg" width="288" height="87">
+</h1>
 
 Agni is a coding agent for the terminal and macOS. Use it to explore a codebase,
 make a change, or study how a coding agent goes from a prompt to a patch.

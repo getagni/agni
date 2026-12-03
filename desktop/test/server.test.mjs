@@ -330,6 +330,8 @@ test('the desktop composer preserves rejected drafts and recovers its event stre
 	await page.getByText('Connection lost · Reconnecting').waitFor();
 	await page.unroute('**/events');
 	await page.getByText('Connect a model to send messages').waitFor();
+	await page.locator('.brand img').evaluate(image => image.decode());
+	await page.locator('.empty img').evaluate(image => image.decode());
 	assert.equal(modelCalls, 0);
 	assert.equal(await page.locator('#mode').inputValue(), 'read');
 	assert.ok(await page.locator('#mode option[value="agent"]').isDisabled());

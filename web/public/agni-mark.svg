@@ -1,0 +1,9 @@
+<!-- Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 46 46" role="img" aria-labelledby="title">
+	<title id="title">Agni monogram</title>
+	<rect width="46" height="46" rx="11" fill="#B93523"/>
+	<g transform="translate(5 5) scale(.34)">
+		<path fill="#FFF3E7" d="M8 86 43 18 H63 L45 52 H61 L70 69 H36 L27 86 Z"/>
+		<path fill="#F5AB94" d="M67 22 102 86 H81 L56 41 Z"/>
+	</g>
+</svg>
