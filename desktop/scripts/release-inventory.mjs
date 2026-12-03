@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Agni. Licensed under the GNU Affero General Public License v3.0.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +120,29 @@ function collectCargo(project, features = []) {
 		});
 }
 
+function collectRust() {
+	const version = run('rustc', ['--version', '--verbose']);
+	const sysroot = run('rustc', ['--print', 'sysroot']);
+	const docDirs = [join(sysroot, 'share/doc/rust'), join(sysroot, 'share/doc/rustc')];
+	const libraryNotice = 'COPYRIGHT-library.html';
+	const documentDir = docDirs.find(directory => existsSync(join(directory, libraryNotice))
+		&& existsSync(join(directory, 'licenses/MIT.txt')) && existsSync(join(directory, 'licenses/Apache-2.0.txt')));
+	const destination = join(licenses, 'rust/runtime');
+	rmSync(destination, { recursive: true, force: true });
+	if (documentDir) {
+		mkdirSync(destination, { recursive: true });
+		cpSync(join(documentDir, libraryNotice), join(destination, libraryNotice));
+		cpSync(join(documentDir, 'licenses'), join(destination, 'licenses'), { recursive: true });
+		return { version, notices: 'licenses/rust/runtime' };
+	}
+	const licenseDir = [sysroot, ...docDirs].find(directory => existsSync(join(directory, 'LICENSE-MIT'))
+		&& existsSync(join(directory, 'LICENSE-APACHE')));
+	if (!licenseDir) {
+		throw new Error(`No Rust standard library notices found beneath ${sysroot}.`);
+	}
+	return { version, notices: copyNotices(licenseDir, 'rust/runtime') };
+}
+
 function collectGo(binary) {
 	const buildInfo = run('go', ['version', '-m', binary]);
 	const lines = buildInfo.split('\n');
@@ -209,16 +232,7 @@ try {
 	const npm = collectNpm(join(root, 'node_modules/@vscode/ripgrep'));
 	const desktopCargo = collectCargo(join(desktop, 'src-tauri'), ['--features', 'tauri/custom-protocol']);
 	const ripgrepCargo = collectCargo(scratch, ['--features', 'pcre2']);
-	const sysroot = run('rustc', ['--print', 'sysroot']);
-	const rustLicenseDir = [sysroot, join(sysroot, 'share/doc/rust'), join(sysroot, 'share/doc/rustc')]
-		.find(directory => existsSync(join(directory, 'LICENSE-MIT')));
-	if (!rustLicenseDir) {
-		throw new Error(`No Rust standard library license found beneath ${sysroot}.`);
-	}
-	const rust = {
-		version: run('rustc', ['--version', '--verbose']),
-		notices: copyNotices(rustLicenseDir, 'rust/runtime'),
-	};
+	const rust = collectRust();
 	const go = collectGo(px0);
 	const patch = join(desktop, 'px0-embedded.patch');
 	const manifest = {

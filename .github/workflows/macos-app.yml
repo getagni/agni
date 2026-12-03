@@ -113,6 +113,7 @@ jobs:
           cmp LICENSE.txt "$resources/licenses/Agni-LICENSE.txt"
           cmp desktop/dist/release/release-inventory.json "$resources/release-inventory.json"
           cmp desktop/dist/release/agni-macos.cdx.json "$resources/agni-macos.cdx.json"
+          diff -r desktop/src-tauri/resources/licenses/rust/runtime "$resources/licenses/rust/runtime"
           CORE_AGENT_TEST_NODE="$resources/bin/node" \
           CORE_AGENT_TEST_RUNTIME="$resources/runtime/desktop-server.js" \
           PX0_BINARY="$resources/bin/px0" PATH="$resources/bin:$PATH" \
