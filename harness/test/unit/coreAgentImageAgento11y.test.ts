@@ -73,8 +73,8 @@ test('the qwen image model call is registered as an agento11y generation', async
 
 	const endpoint = `http://127.0.0.1:${port}`;
 	const settings = {
-		CUSTOM_LLM_URL: endpoint,
-		CUSTOM_LLM_TOKEN: 'test-token',
+		AGNI_LLM_URL: endpoint,
+		AGNI_LLM_KEY: 'test-token',
 		SHELL: '/bin/sh',
 		AGENTO11Y_ENDPOINT: endpoint,
 		AGENTO11Y_AUTH_TOKEN: 'test-token',

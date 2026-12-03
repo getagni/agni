@@ -3,7 +3,6 @@
 
 import argparse
 import asyncio
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,38 +10,41 @@ from pathlib import Path
 from dotenv import dotenv_values
 from model_env import model_environment
 from harbor.registry.client.package import PackageDatasetClient
+from verified_package import verified_package
 
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = ROOT / "jobs"
 MANIFEST = Path(__file__).with_name("verified_manifest.json")
 SELECTION = JOBS / "verified-selected-trials.json"
-PACKAGE = Path("/private/tmp/core-agent-harness-0.1.0.tgz")
-PACKAGE_SHA256 = "87994a452481d0189675d59c29c898a0dc8268b89242104c0b866ad9f492321d"
 
 
 async def main() -> None:
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("start", type=int, help="First one-based dataset position")
 	parser.add_argument("end", type=int, help="Last one-based dataset position, inclusive")
+	parser.add_argument("--package", required=True, type=Path, help="Harness tarball built from this checkout")
 	args = parser.parse_args()
 	if Path.cwd() != ROOT:
 		parser.error(f"Run from {ROOT}")
 	if not 1 <= args.start <= args.end <= 500:
 		parser.error("Choose a range within positions 1–500")
-	if not PACKAGE.is_file() or hashlib.sha256(PACKAGE.read_bytes()).hexdigest() != PACKAGE_SHA256:
-		parser.error("Pinned harness tarball is missing or has a different checksum")
 
 	secrets = dotenv_values(ROOT / ".env.local")
 	try:
+		package, package_sha256 = verified_package(args.package)
 		model_env = model_environment(secrets.get)
-	except ValueError as error:
+	except (OSError, ValueError) as error:
 		parser.error(str(error))
 
 	manifest = json.loads(MANIFEST.read_text())
-	job_name = f"core-agent-verified-batch-{args.start:03d}-{args.end:03d}"
+	job_name = f"core-agent-verified-batch-{args.start:03d}-{args.end:03d}-{package_sha256[:12]}"
 	job_dir = JOBS / job_name
+	selection_path = JOBS / f"{job_name}-selection.json"
 	if (job_dir / "config.json").exists():
+		selection = json.loads(selection_path.read_text()) if selection_path.is_file() else {}
+		if selection.get("package_sha256") != package_sha256 or selection.get("package_path") != str(package):
+			parser.error("Resume with the same harness tarball at its original path")
 		command = ["harbor", "jobs", "resume", "--job-path", str(job_dir)]
 	else:
 		metadata = await PackageDatasetClient().get_dataset_metadata(manifest["dataset"])
@@ -61,14 +63,15 @@ async def main() -> None:
 			"dataset_digest": manifest["digest"],
 			"positions": [args.start, args.end],
 			"tasks": tasks,
-			"package_sha256": PACKAGE_SHA256,
+			"package_path": str(package),
+			"package_sha256": package_sha256,
 		}
 		JOBS.mkdir(parents=True, exist_ok=True)
-		(JOBS / f"{job_name}-selection.json").write_text(json.dumps(selection, indent=2) + "\n")
+		selection_path.write_text(json.dumps(selection, indent=2) + "\n")
 		command = [
 			"harbor", "run", "--dataset", manifest["dataset"],
 			"--agent", "core_agent:CoreAgent", "--model", "z-ai/glm-5.2",
-			"--ak", f"package_path={PACKAGE}", "--job-name", job_name,
+			"--ak", f"package_path={package}", "--job-name", job_name,
 			"--n-concurrent", "1", "--max-retries", "0",
 		]
 		for task in tasks:

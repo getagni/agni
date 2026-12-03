@@ -55,15 +55,18 @@ test('help and startup do not need credentials or a workspace', async () => {
 	assert.ok(JSON.parse(ready.stdout).readyMs > 0);
 });
 
-test('the Agni provider variables take precedence as a pair', async t => {
+test('only the complete Agni provider pair configures a model', async t => {
 	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Configured.' }));
-	const env = { CUSTOM_LLM_URL: `${f.url}/legacy`, CUSTOM_LLM_TOKEN: 'legacy-test-key' };
-	const incomplete = await launch(f.cwd, ['--read-only', '--prompt', 'Hello'], { ...env, AGNI_LLM_URL: `${f.url}/chat` }).done;
-	assert.equal(incomplete.code, 1);
-	assert.match(incomplete.stderr, /AGNI_LLM_KEY/);
+	const legacy = { CUSTOM_LLM_URL: `${f.url}/legacy`, CUSTOM_LLM_TOKEN: 'legacy-test-key' };
+	const args = ['--read-only', '--prompt', 'Hello'];
+	for (const env of [legacy, { ...legacy, AGNI_LLM_URL: `${f.url}/chat` }]) {
+		const incomplete = await launch(f.cwd, args, env).done;
+		assert.equal(incomplete.code, 1);
+		assert.match(incomplete.stderr, /AGNI_LLM_KEY/);
+	}
 	assert.equal(f.requests.length, 0);
-	const complete = await launch(f.cwd, ['--read-only', '--prompt', 'Hello'], {
-		...env, AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'agni-test-key', AGNI_LLM_MODEL: 'example/test-model',
+	const complete = await launch(f.cwd, args, {
+		...legacy, AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'agni-test-key', AGNI_LLM_MODEL: 'example/test-model',
 	}).done;
 	assert.equal(complete.code, 0, complete.stderr);
 	assert.equal(f.requests[0].path, '/chat');
@@ -85,7 +88,7 @@ test('SWE-bench CLI writes a failed prediction and exits nonzero for an incomple
 	assert.equal(declined.code, 1);
 	assert.match(declined.stderr, /--disposable-checkout/);
 	const result = await launch(f.cwd, ['--swebench-instance', instancePath, '--disposable-checkout', '--swebench-output', predictionPath, '--cwd', f.cwd, '--read-only'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test',
 	}).done;
 	assert.equal(result.code, 1, result.stderr);
 	const [prediction] = JSON.parse(await readFile(predictionPath, 'utf8'));
@@ -112,7 +115,7 @@ test('fragmented SSE tool call, instruction discovery, and all Grafana export ch
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
 	await writeFile(join(f.cwd, 'AGENTS.md'), 'Use concise answers.');
 	const result = await launch(f.cwd, ['--prompt', 'What does hello.txt say?', '--read-only', '--model', 'test-model'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test',
 		AGENTO11Y_ENDPOINT: f.url, AGENTO11Y_AUTH_TOKEN: 'test', AGENTO11Y_AUTH_TENANT_ID: 'test',
 		AGENTO11Y_CAPTURE_CONTENT: '1',
 		OTEL_EXPORTER_OTLP_ENDPOINT: f.url,
@@ -139,7 +142,7 @@ test('read-only mode rejects unadvertised edits', async t => {
 		json(res, turns++ === 0 ? { tool_calls: [call('replace_string_in_file', { filePath: 'hello.txt', oldString: 'hello', newString: 'changed' })] } : { content: 'No changes made.' });
 	});
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
-	const result = await launch(f.cwd, ['--read-only', '--prompt', 'What is in this file?'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	const result = await launch(f.cwd, ['--read-only', '--prompt', 'What is in this file?'], { AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test' }).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'hello');
 	assert.deepEqual(f.requests[0].body.tools.map(t => t.function.name).sort(), ['askQuestions', 'grep_search', 'list_dir', 'read_file', 'web_fetch', 'web_search']);
@@ -170,7 +173,7 @@ test('default Grafana exports preserve metadata without conversation content', a
 test('headless run can disable web tools for a benchmark', async t => {
 	const f = await fixture(t, (_path, _body, res) => json(res, { content: 'Done.' }));
 	const result = await launch(f.cwd, ['--read-only', '--no-web-search', '--prompt', 'Inspect this workspace'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test',
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test',
 	}).done;
 	assert.equal(result.code, 0, result.stderr);
 	const tools = f.requests[0].body.tools.map(item => item.function.name);
@@ -189,7 +192,7 @@ test('read-only agent searches the web through a configured SearXNG instance', a
 		json(res, turns++ === 0 ? { tool_calls: [call('web_search', { query: 'latest release', provider: 'searxng' })] } : { content: 'Found release notes.' });
 	});
 	const result = await launch(f.cwd, ['--read-only', '--prompt', 'Find release notes'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', CORE_AGENT_SEARXNG_URL: f.url,
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test', CORE_AGENT_SEARXNG_URL: f.url,
 	}).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.match(result.stdout, /Found release notes/);
@@ -217,7 +220,7 @@ test('read-only agent searches and reads a page through Firecrawl', async t => {
 		json(res, message);
 	});
 	const result = await launch(f.cwd, ['--read-only', '--prompt', 'Find and read release notes'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test', FIRECRAWL_API_URL: f.url,
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test', FIRECRAWL_API_URL: f.url,
 	}).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.match(result.stdout, /The new version is available/);
@@ -232,7 +235,7 @@ test('SIGTERM cancels an outstanding model request', async t => {
 	let requested;
 	const started = new Promise(resolve => { requested = resolve; });
 	const f = await fixture(t, () => requested());
-	const run = launch(f.cwd, ['--prompt', 'Hello'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' });
+	const run = launch(f.cwd, ['--prompt', 'Hello'], { AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test' });
 	await started;
 	run.child.kill('SIGTERM');
 	const result = await run.done;
@@ -251,7 +254,7 @@ test('a native replacement changes the file and is returned to the shared loop',
 		json(res, messages[Math.min(turns++, messages.length - 1)]);
 	});
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
-	const result = await launch(f.cwd, ['--prompt', 'Replace hello with updated in hello.txt and verify.'], { CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test' }).done;
+	const result = await launch(f.cwd, ['--prompt', 'Replace hello with updated in hello.txt and verify.'], { AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test' }).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'updated');
 	assert.ok(f.requests.some(r => r.body.messages.some(m => m.role === 'tool' && m.content === '1|updated')));
@@ -278,7 +281,7 @@ test('an earlier failed tool does not halt completion after a successful verific
 	await writeFile(join(f.cwd, 'hello.txt'), 'hello');
 	const mockJev = new URL('./fixtures/jev-decision-mock.mjs', import.meta.url).href;
 	const result = await launch(f.cwd, ['--prompt', 'Update hello.txt and verify the change.', '--no-web-search'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test-model-token', AGNI_JEV_API_KEY: 'test-jev-token', SHELL: '/bin/sh',
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test-model-token', AGNI_JEV_API_KEY: 'test-jev-token', SHELL: '/bin/sh',
 	}, ['--import', mockJev]).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.equal(await readFile(join(f.cwd, 'hello.txt'), 'utf8'), 'updated');
@@ -300,7 +303,7 @@ test('a model token does not enable Jev shell review', async t => {
 	const f = await fixture(t, (_path, _body, res) => json(res, { tool_calls: [call('run_shell', { command: 'pwd' })] }));
 	const mockJev = new URL('./fixtures/jev-decision-mock.mjs', import.meta.url).href;
 	const result = await launch(f.cwd, ['--prompt', 'Run pwd.', '--no-web-search'], {
-		CUSTOM_LLM_URL: `${f.url}/chat`, CUSTOM_LLM_TOKEN: 'test-model-token',
+		AGNI_LLM_URL: `${f.url}/chat`, AGNI_LLM_KEY: 'test-model-token',
 	}, ['--import', mockJev]).done;
 	assert.equal(result.code, 0, result.stderr);
 	assert.match(result.stdout, /needs your explicit approval/);
